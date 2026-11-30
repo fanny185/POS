@@ -1158,6 +1158,106 @@ def open_settings(parent=None):
     ttk.Button(btn_row, text="Cancel",
                command=win.destroy).pack(side="left", padx=8)
 
+    # ── Reset All Data ───────────────────────────────────────────────────
+    ttk.Separator(win, orient="horizontal").pack(fill="x", padx=20, pady=(12, 0))
+
+    danger_frame = tk.Frame(win, bg=CLR_BG)
+    danger_frame.pack(fill="x", padx=24, pady=(10, 0))
+
+    tk.Label(danger_frame, text="⚠  Danger Zone",
+             font=(FONT_FAMILY, 10, "bold"),
+             bg=CLR_BG, fg=CLR_RED).pack(anchor="w")
+    tk.Label(danger_frame,
+             text="Permanently deletes all products, sales and sale items\n"
+                  "from both this PC and the online database.",
+             font=FONT_SMALL, bg=CLR_BG, fg=CLR_MUTED,
+             justify="left").pack(anchor="w", pady=(2, 8))
+
+    def reset_all_data():
+        # Step 1 — confirm
+        if not messagebox.askyesno(
+            "Reset All Data",
+            "This will permanently delete ALL products, sales and sale items\n"
+            "from this PC and from Supabase.\n\n"
+            "This CANNOT be undone.\n\n"
+            "Are you absolutely sure?",
+            icon="warning", parent=win
+        ):
+            return
+        # Step 2 — second confirmation with typed word
+        answer = simpledialog.askstring(
+            "Final Confirmation",
+            "Type  RESET  (in capitals) to confirm:",
+            parent=win
+        )
+        if answer != "RESET":
+            messagebox.showinfo("Cancelled",
+                "Reset cancelled — nothing was deleted.", parent=win)
+            return
+
+        win.destroy()
+
+        # Step 3 — wipe local SQLite
+        try:
+            connection.execute("DELETE FROM sale_items")
+            connection.execute("DELETE FROM sales")
+            connection.execute("DELETE FROM products")
+            connection.execute(
+                "DELETE FROM sqlite_sequence WHERE name IN "
+                "('products','sales','sale_items')")
+            connection.execute("DELETE FROM deleted_products")
+            connection.commit()
+        except Exception as e:
+            messagebox.showerror("Reset Failed",
+                f"Local database error: {e}", parent=parent)
+            return
+
+        # Step 4 — wipe Supabase
+        sb_ok = False
+        if _SYNC_AVAILABLE and _config.is_configured():
+            try:
+                import requests as _req
+                hdr = {
+                    "apikey":        _config.SUPABASE_KEY,
+                    "Authorization": f"Bearer {_config.SUPABASE_KEY}",
+                    "Prefer":        "",
+                }
+                url = _config.SUPABASE_URL
+                for tbl, col in [
+                    ("sale_items", "sale_item_id"),
+                    ("sales",      "sale_id"),
+                    ("products",   "product_id"),
+                ]:
+                    _req.delete(
+                        f"{url}/rest/v1/{tbl}?{col}=gte.0",
+                        headers=hdr, timeout=12
+                    )
+                sb_ok = True
+            except Exception as e:
+                messagebox.showwarning("Partial Reset",
+                    f"Local data cleared, but Supabase could not be wiped:\n{e}\n\n"
+                    "Open Supabase SQL Editor and run:\n"
+                    "DELETE FROM sale_items;\n"
+                    "DELETE FROM sales;\n"
+                    "DELETE FROM products;",
+                    parent=parent)
+
+        notify_products_changed()
+        msg = "✓ All data has been deleted."
+        if sb_ok:
+            msg += "\nBoth local database and Supabase are now empty."
+        messagebox.showinfo("Reset Complete", msg, parent=parent)
+
+    tk.Button(
+        danger_frame,
+        text="🗑  Reset All Data — Start Fresh",
+        font=(FONT_FAMILY, 10, "bold"),
+        bg=CLR_RED, fg="white",
+        activebackground="#b91c1c", activeforeground="white",
+        relief="flat", bd=0, pady=10, cursor="hand2",
+        command=reset_all_data
+    ).pack(fill="x", pady=(0, 16))
+
 tk.Button(
     nav_bar, text="⚙ Settings",
     command=open_settings,
