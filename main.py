@@ -1746,15 +1746,15 @@ def open_product_form(parent, product=None):
             cursor.execute("""
                 UPDATE products
                 SET product_name=?, quantity=?, selling_price=?,
-                    ordering_price=?, units_per_pack=?
+                    ordering_price=?, units_per_pack=?, synced=0
                 WHERE product_id=?
             """, (name, quantity, price, cost, units, product_id))
         else:
             cursor.execute("""
                 INSERT INTO products
                     (product_name, quantity, selling_price,
-                     ordering_price, units_per_pack)
-                VALUES (?, ?, ?, ?, ?)
+                     ordering_price, units_per_pack, synced)
+                VALUES (?, ?, ?, ?, ?, 0)
             """, (name, quantity, price, cost, units))
 
         connection.commit()
