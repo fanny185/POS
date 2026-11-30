@@ -3377,6 +3377,127 @@ def build_reports(window):
     low_table.tag_configure("low", background="#fff4cc")
     low_table.tag_configure("out", background="#fde2e2")
 
+    # ─────────────────────────────────────────────
+    # TAB 6: Day-of-Week Trends
+    # ─────────────────────────────────────────────
+    dow_tab = ttk.Frame(notebook)
+    notebook.add(dow_tab, text="  Day of Week  ")
+
+    dow_toolbar = tk.Frame(dow_tab, bg=CLR_CARD,
+                           highlightbackground=CLR_BORDER, highlightthickness=1)
+    dow_toolbar.pack(fill="x", side="top")
+
+    dow_info_var = tk.StringVar(
+        value="Which days of the week generate the most sales?")
+    tk.Label(dow_toolbar, textvariable=dow_info_var,
+             font=FONT_BOLD, bg=CLR_CARD, fg=CLR_DARK,
+             anchor="w").pack(side="left", padx=10, pady=6)
+
+    dow_leg = tk.Frame(dow_toolbar, bg=CLR_CARD)
+    dow_leg.pack(side="right", padx=12)
+    tk.Frame(dow_leg, bg=CLR_BLUE,  width=14, height=14).pack(side="left")
+    tk.Label(dow_leg, text=" Revenue", font=FONT_SMALL,
+             bg=CLR_CARD, fg=CLR_MUTED).pack(side="left", padx=(0,12))
+    tk.Frame(dow_leg, bg="#0ea5e9", width=14, height=14).pack(side="left")
+    tk.Label(dow_leg, text=" Sales Count", font=FONT_SMALL,
+             bg=CLR_CARD, fg=CLR_MUTED).pack(side="left")
+
+    dow_canvas = tk.Canvas(dow_tab, bg=CLR_CARD, highlightthickness=0)
+    dow_canvas.pack(fill="both", expand=True, padx=6, pady=6)
+
+    DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    dow_points = []   # list of 7 dicts: {label, revenue, count}
+
+    def draw_dow(event=None):
+        c = dow_canvas
+        c.delete("all")
+        w, h = c.winfo_width(), c.winfo_height()
+        if w < 150 or h < 100:
+            return
+        if not dow_points or all(d["revenue"] == 0 for d in dow_points):
+            c.create_text(w // 2, h // 2, fill=CLR_MUTED,
+                          font=(FONT_FAMILY, 12),
+                          text="No sales data for the selected period.")
+            return
+
+        L, R, T, B = 72, 24, 36, 56
+        pw_c, ph_c = w - L - R, h - T - B
+        peak_rev   = nice_ceiling(max(d["revenue"] for d in dow_points))
+        peak_cnt   = max(d["count"] for d in dow_points) or 1
+        base       = T + ph_c
+        n          = len(dow_points)
+        slot_w     = pw_c / n
+        bar_w      = max(slot_w * 0.55, 10)
+
+        # Grid lines
+        for step in range(5):
+            y   = T + ph_c * step // 4
+            val = peak_rev * (4 - step) / 4
+            c.create_line(L, y, L + pw_c, y,
+                          fill=CLR_BORDER, dash=(3, 4))
+            c.create_text(L - 6, y, anchor="e", fill=CLR_MUTED,
+                          font=(FONT_FAMILY, 8),
+                          text=f"{val:,.0f}" if val >= 1 else "0")
+
+        # Bars
+        for i, dp in enumerate(dow_points):
+            cx   = L + slot_w * i + slot_w / 2
+            if peak_rev:
+                bar_h = max(ph_c * dp["revenue"] / peak_rev, 2)
+            else:
+                bar_h = 2
+            x0 = cx - bar_w / 2
+            x1 = cx + bar_w / 2
+            y0 = base - bar_h
+
+            # Revenue bar (blue)
+            c.create_rectangle(x0, y0, x1, base, fill=CLR_BLUE,
+                                outline="", tags=f"bar_{i}")
+            # Count overlay (light blue, narrower)
+            if dp["count"] and peak_cnt:
+                cnt_h = max(ph_c * dp["count"] / peak_cnt * 0.35, 2)
+                c.create_rectangle(x0 + bar_w*0.15, base - cnt_h,
+                                   x1 - bar_w*0.15, base,
+                                   fill="#0ea5e9", outline="",
+                                   tags=f"cnt_{i}")
+
+            # Revenue label above bar
+            c.create_text(cx, y0 - 4, anchor="s", fill=CLR_TEXT,
+                          font=(FONT_FAMILY, 8, "bold"),
+                          text=fmt_money(dp["revenue"]) if dp["revenue"] else "")
+
+            # Day label below
+            c.create_text(cx, base + 4, anchor="n", fill=CLR_DARK,
+                          font=(FONT_FAMILY, 9, "bold"),
+                          text=dp["label"])
+            # Count below day
+            c.create_text(cx, base + 18, anchor="n", fill=CLR_MUTED,
+                          font=(FONT_FAMILY, 8),
+                          text=f"{dp['count']} sale{'s' if dp['count']!=1 else ''}")
+
+        # Y-axis label
+        c.create_text(10, T + ph_c // 2, anchor="center",
+                      fill=CLR_MUTED, font=(FONT_FAMILY, 8),
+                      angle=90, text="Revenue")
+
+    def dow_hover(event):
+        c = dow_canvas
+        w, h = c.winfo_width(), c.winfo_height()
+        if w < 150 or not dow_points:
+            return
+        L, R = 72, 24
+        slot_w = (w - L - R) / len(dow_points)
+        idx = int((event.x - L) / slot_w)
+        if 0 <= idx < len(dow_points):
+            dp = dow_points[idx]
+            dow_info_var.set(
+                f"{dp['label']}:  {dp['count']} sale{'s' if dp['count']!=1 else ''}  "
+                f"•  Revenue: {fmt_money(dp['revenue'])}"
+            )
+
+    dow_canvas.bind("<Configure>", draw_dow)
+    dow_canvas.bind("<Motion>",    dow_hover)
+
     # ── 4. SHARED STATE ───────────────────────────────────────────────────
     state = {
         "preset": None, "signature": None,
@@ -3418,6 +3539,303 @@ def build_reports(window):
         ttk.Button(win, text="Close", command=win.destroy).pack(pady=8)
 
     profit_table.bind("<Double-1>", show_period_products)
+
+    # ── Edit a completed sale ─────────────────────────────────────────────
+    def edit_sale(sale_id=None, _event=None):
+        if sale_id is None:
+            sale_id = selected_sale_id()
+        if sale_id is None:
+            return
+
+        cursor.execute(
+            "SELECT sale_date, total_amount, amount_received, "
+            "change_given, status FROM sales WHERE sale_id=?",
+            (sale_id,)
+        )
+        sale = cursor.fetchone()
+        if sale is None:
+            messagebox.showerror("Not found",
+                f"Sale #{sale_id} not found.", parent=window)
+            return
+        s_date, s_total, s_recv, s_change, s_status = sale
+        if s_status == "voided":
+            messagebox.showwarning("Cannot Edit",
+                "Reversed sales cannot be edited.", parent=window)
+            return
+
+        # Load current items
+        cursor.execute("""
+            SELECT si.sale_item_id, si.product_id, si.product_name,
+                   si.quantity, si.unit_price, si.unit_cost
+            FROM sale_items si WHERE si.sale_id=?
+            ORDER BY si.sale_item_id
+        """, (sale_id,))
+        orig_items = [dict(zip(
+            ["item_id","pid","name","qty","price","unit_cost"], r
+        )) for r in cursor.fetchall()]
+
+        # ── Edit window ─────────────────────────────────────────────────
+        ew = tk.Toplevel(window)
+        ew.title(f"Edit Sale #{sale_id}")
+        ew.geometry("780x620")
+        ew.resizable(True, True)
+        ew.transient(window.winfo_toplevel())
+        ew.grab_set()
+
+        # Working copy of items (mutable)
+        edit_items = [dict(i) for i in orig_items]
+
+        # Header
+        hdr = tk.Frame(ew, bg=CLR_DARK)
+        hdr.pack(fill="x")
+        tk.Label(hdr, text=f"  ✏  Edit Sale #{sale_id}  •  {s_date[:10]}",
+                 font=FONT_BOLD, bg=CLR_DARK, fg="white").pack(
+            side="left", pady=10, padx=8)
+        tk.Label(hdr, text="Changes will update stock and re-sync.",
+                 font=FONT_SMALL, bg=CLR_DARK, fg="#9ca3af").pack(
+            side="right", padx=12)
+
+        # Items table
+        item_frame, item_table = make_table(
+            ew,
+            ("Product", "Qty", "Unit Price", "Line Total"),
+            (300, 80, 120, 130),
+            numeric=("Qty", "Unit Price", "Line Total"),
+            left=("Product",), stripe=True
+        )
+        item_frame.pack(fill="both", expand=True, padx=10, pady=(8,2))
+
+        total_var = tk.StringVar()
+        tk.Label(ew, textvariable=total_var, font=FONT_BOLD,
+                 bg=CLR_BG, fg=CLR_DARK, anchor="e").pack(
+            fill="x", padx=16, pady=(0,4))
+
+        err_var = tk.StringVar()
+        tk.Label(ew, textvariable=err_var, font=FONT_SMALL,
+                 bg=CLR_BG, fg=CLR_RED, anchor="w").pack(
+            fill="x", padx=16)
+
+        def refresh_table():
+            clear_table(item_table)
+            t = 0.0
+            for it in edit_items:
+                lt = money(it["qty"] * it["price"])
+                it["line_total"] = lt
+                t += lt
+                item_table.insert("", "end", values=(
+                    it["name"], it["qty"],
+                    fmt_money(it["price"]), fmt_money(lt)
+                ))
+            item_table.refresh_view()
+            total_var.set(f"New Total:  {fmt_money(t)}")
+
+        refresh_table()
+
+        # Controls: add product, change qty, remove
+        ctrl = tk.Frame(ew, bg=CLR_BG)
+        ctrl.pack(fill="x", padx=10, pady=4)
+
+        # Add product section
+        tk.Label(ctrl, text="Add product:", font=FONT_SMALL,
+                 bg=CLR_BG, fg=CLR_MUTED).pack(side="left", padx=(0,4))
+
+        add_search_var = tk.StringVar()
+        add_combo      = ttk.Combobox(ctrl, textvariable=add_search_var,
+                                      state="readonly", width=30)
+        add_combo.pack(side="left", padx=4)
+
+        add_qty_var = tk.StringVar(value="1")
+        ttk.Entry(ctrl, textvariable=add_qty_var, width=6).pack(
+            side="left", padx=4)
+
+        # Load available products
+        cursor.execute("""
+            SELECT product_id, product_name, quantity, selling_price,
+                   ordering_price, units_per_pack
+            FROM products ORDER BY product_name COLLATE NOCASE
+        """)
+        avail_products = {
+            f"{r[1]}  (stock: {r[2]})": r
+            for r in cursor.fetchall()
+        }
+        add_combo["values"] = list(avail_products.keys())
+
+        def add_product_to_edit():
+            key = add_search_var.get()
+            if not key:
+                err_var.set("Select a product first.")
+                return
+            row = avail_products.get(key)
+            if row is None:
+                return
+            pid, pname, stock, price, op, upp = row
+            try:
+                qty = int(add_qty_var.get())
+                if qty < 1:
+                    raise ValueError
+            except ValueError:
+                err_var.set("Qty must be a whole number ≥ 1.")
+                return
+
+            # Already in list? Increase qty instead of duplicating
+            for it in edit_items:
+                if it["pid"] == pid:
+                    it["qty"] += qty
+                    err_var.set("")
+                    refresh_table()
+                    return
+
+            uc = unit_cost_of(op, upp) if op is not None else None
+            edit_items.append({
+                "item_id": None,          # new row — no existing DB row
+                "pid":   pid, "name": pname,
+                "qty":   qty, "price": price,
+                "unit_cost": uc
+            })
+            err_var.set("")
+            refresh_table()
+
+        ttk.Button(ctrl, text="➕ Add",
+                   command=add_product_to_edit).pack(side="left", padx=4)
+
+        def change_qty():
+            sel = item_table.selection()
+            if not sel:
+                err_var.set("Select a row first.")
+                return
+            idx = item_table.index(sel[0])
+            it  = edit_items[idx]
+            new = simpledialog.askinteger(
+                "Change Quantity",
+                f"New quantity for {it['name']}:",
+                initialvalue=it["qty"], minvalue=1, parent=ew
+            )
+            if new and new > 0:
+                it["qty"] = new
+                err_var.set("")
+                refresh_table()
+
+        def remove_item():
+            sel = item_table.selection()
+            if not sel:
+                err_var.set("Select a row to remove.")
+                return
+            idx = item_table.index(sel[0])
+            removed = edit_items.pop(idx)
+            err_var.set(f"Removed {removed['name']}.")
+            refresh_table()
+
+        ctrl2 = tk.Frame(ew, bg=CLR_BG)
+        ctrl2.pack(fill="x", padx=10, pady=(0,6))
+        ttk.Button(ctrl2, text="✏ Change Qty",
+                   command=change_qty).pack(side="left", padx=4)
+        ttk.Button(ctrl2, text="🗑 Remove Item",
+                   command=remove_item).pack(side="left", padx=4)
+
+        # Save / Cancel
+        def save_edits():
+            if not edit_items:
+                messagebox.showerror("Empty Sale",
+                    "A sale must have at least one item.", parent=ew)
+                return
+
+            new_total = money(sum(
+                money(it["qty"] * it["price"]) for it in edit_items
+            ))
+
+            try:
+                # --- build maps of old vs new stock deltas ---
+                old_map = {}   # pid -> qty in original sale
+                for it in orig_items:
+                    old_map[it["pid"]] = old_map.get(it["pid"], 0) + it["qty"]
+
+                new_map = {}   # pid -> qty in edited sale
+                for it in edit_items:
+                    new_map[it["pid"]] = new_map.get(it["pid"], 0) + it["qty"]
+
+                # Validate stock for items whose qty is increasing
+                for pid, new_qty in new_map.items():
+                    old_qty = old_map.get(pid, 0)
+                    delta   = new_qty - old_qty    # positive = need more stock
+                    if delta > 0:
+                        cursor.execute(
+                            "SELECT quantity, product_name FROM products "
+                            "WHERE product_id=?", (pid,)
+                        )
+                        row = cursor.fetchone()
+                        if row is None:
+                            raise ValueError(
+                                f"Product ID {pid} no longer exists.")
+                        if row[0] < delta:
+                            raise ValueError(
+                                f"Not enough stock for {row[1]}. "
+                                f"Need {delta} more but only {row[0]} available.")
+
+                # Return old stock back to products
+                for pid, qty in old_map.items():
+                    cursor.execute(
+                        "UPDATE products SET quantity=quantity+?, synced=0 "
+                        "WHERE product_id=?", (qty, pid)
+                    )
+
+                # Delete old sale_items
+                cursor.execute(
+                    "DELETE FROM sale_items WHERE sale_id=?", (sale_id,)
+                )
+
+                # Insert new sale_items and deduct new stock
+                for it in edit_items:
+                    lt = money(it["qty"] * it["price"])
+                    cursor.execute(
+                        "INSERT INTO sale_items "
+                        "(sale_id, product_id, product_name, quantity, "
+                        "unit_price, line_total, unit_cost, synced) "
+                        "VALUES (?,?,?,?,?,?,?,0)",
+                        (sale_id, it["pid"], it["name"],
+                         it["qty"], it["price"], lt,
+                         it.get("unit_cost"), )
+                    )
+                    cursor.execute(
+                        "UPDATE products SET quantity=quantity-?, synced=0 "
+                        "WHERE product_id=? AND quantity>=?",
+                        (it["qty"], it["pid"], it["qty"])
+                    )
+                    if cursor.rowcount != 1:
+                        raise ValueError(
+                            f"Stock changed for {it['name']} during save.")
+
+                # Update sale total and mark unsynced
+                cursor.execute(
+                    "UPDATE sales SET total_amount=?, synced=0 "
+                    "WHERE sale_id=?",
+                    (new_total, sale_id)
+                )
+                connection.commit()
+                if _SYNC_AVAILABLE:
+                    _sync.push_now()
+
+            except Exception as exc:
+                connection.rollback()
+                messagebox.showerror("Save Failed", str(exc), parent=ew)
+                return
+
+            notify_products_changed()
+            show_sale_details(sale_id)
+            load(silent=True)
+            ew.destroy()
+            messagebox.showinfo("Sale Updated",
+                f"Sale #{sale_id} updated. New total: {fmt_money(new_total)}",
+                parent=window)
+
+        btn_row = tk.Frame(ew, bg=CLR_BG)
+        btn_row.pack(pady=(4, 12))
+        ttk.Button(btn_row, text="✓ Save Changes",
+                   style="Success.TButton",
+                   command=save_edits).pack(side="left", padx=8)
+        ttk.Button(btn_row, text="Cancel",
+                   command=ew.destroy).pack(side="left", padx=8)
+
+
 
     # ── Sale detail ───────────────────────────────────────────────────────
     def clear_details():
@@ -3853,6 +4271,26 @@ def build_reports(window):
         notebook.tab(4, text=(
             f"  Low Stock ⚠ ({an})  " if an else "  Low Stock  "))
 
+        # Day-of-week data
+        cursor.execute("""
+            SELECT CAST(strftime('%w', sale_date) AS INTEGER) AS dow,
+                   COUNT(DISTINCT sale_id) AS cnt,
+                   COALESCE(SUM(total_amount), 0) AS rev
+            FROM sales
+            WHERE sale_date BETWEEN ? AND ? AND status='completed'
+            GROUP BY dow
+        """, span)
+        dow_map = {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
+        dow_points.clear()
+        for d in range(7):
+            cnt, rev = dow_map.get(d, (0, 0.0))
+            dow_points.append({
+                "label":   DOW_LABELS[d],
+                "revenue": money(rev),
+                "count":   cnt,
+            })
+        draw_dow()
+
         # Live status
         newest = sig[0]
         msg    = f"● LIVE  {datetime.now().strftime('%H:%M:%S')}"
@@ -3990,6 +4428,7 @@ def build_reports(window):
             window)
 
     _abtn("🖨  View / Print Receipt", "Accent.TButton", view_receipt)
+    _abtn("✏  Edit Sale",             "TButton",        lambda: edit_sale())
     _abtn("↩  Reverse Selected",      "Danger.TButton", reverse_selected)
     _abtn("📄  Export Tab → CSV",     "TButton",        export_current_tab)
 
@@ -4041,6 +4480,7 @@ def build_reports(window):
     _abtn("💳 Sell in POS",   "Success.TButton",  sell_from_report)
 
     sales_table.bind("<Double-1>", view_receipt)
+    sales_table.bind("<Control-e>", lambda e: edit_sale())
     low_table.bind("<Double-1>",   restock_from_report)
     top_table.bind("<Double-1>",   open_in_inventory)
 

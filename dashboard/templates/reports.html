@@ -90,6 +90,7 @@
   <a class="tab"    onclick="showTab('trend',this)">Trend</a>
   <a class="tab"    onclick="showTab('profit',this)">Profit by Period</a>
   <a class="tab"    onclick="showTab('top',this)">Top Products</a>
+  <a class="tab"    onclick="showTab('dow',this)">📅 Day of Week</a>
   <a class="tab"    onclick="showTab('low',this)">Low Stock
     {% if low_rows %}<span class="badge b-red" style="margin-left:4px">{{ low_rows|length }}</span>{% endif %}
   </a>
@@ -374,6 +375,102 @@
 </div>
 
 <!-- ── LOW STOCK TAB ─────────────────────────────────── -->
+<!-- ── DAY OF WEEK TAB ───────────────────────────────── -->
+<div id="tab-dow" style="display:none">
+<div class="card">
+  <div class="card-hdr">
+    <h2>Sales by Day of Week</h2>
+    <span style="font-size:.8rem;color:var(--muted)">{{ dfrom }} → {{ dto }}</span>
+  </div>
+  <div class="card-body">
+    {% if dow_rows and dow_rows|selectattr('cnt')|list %}
+
+    <!-- Bar chart -->
+    <div style="display:flex;align-items:flex-end;gap:8px;height:180px;
+                padding:0 8px;margin-bottom:20px">
+      {% for d in dow_rows %}
+      {% set pct = [(d.rev / dow_peak * 100)|int, 2]|max %}
+      {% set is_peak = d.rev == dow_peak and d.rev > 0 %}
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
+        <div style="font-size:.7rem;font-weight:700;color:var(--text-soft);text-align:center">
+          {{ fm(d.rev) if d.rev else '' }}
+        </div>
+        <div style="width:100%;height:{{ pct }}%;
+                    background:{{ 'var(--blue)' if is_peak else 'color-mix(in srgb,var(--blue) 55%,var(--card))' }};
+                    border-radius:5px 5px 0 0;min-height:4px">
+        </div>
+        <div style="font-size:.82rem;font-weight:800;
+                    color:{{ 'var(--blue)' if is_peak else 'var(--text)' }}">
+          {{ d.label }}
+        </div>
+        <div style="font-size:.72rem;color:var(--muted)">
+          {{ d.cnt }} sale{{ 's' if d.cnt!=1 }}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Table breakdown -->
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Day</th>
+            <th class="tr">Sales</th>
+            <th class="tr">Revenue</th>
+            <th class="tr">Avg per Sale</th>
+            <th class="tr">Share of Week</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% set total_rev_dow = namespace(v=0) %}
+        {% set total_cnt_dow = namespace(v=0) %}
+        {% for d in dow_rows %}{% set total_rev_dow.v = total_rev_dow.v + d.rev %}{% set total_cnt_dow.v = total_cnt_dow.v + d.cnt %}{% endfor %}
+        {% for d in dow_rows|sort(attribute='rev', reverse=True) %}
+        {% set avg = (d.rev / d.cnt)|round(2) if d.cnt else 0 %}
+        {% set share = ((d.rev / total_rev_dow.v) * 100)|round(1) if total_rev_dow.v else 0 %}
+        {% set is_peak = d.rev == dow_peak and d.rev > 0 %}
+        <tr {{ 'class="row-low"' if is_peak else '' }}>
+          <td><strong style="{{ 'color:var(--blue)' if is_peak else '' }}">
+            {{ '🏆 ' if is_peak else '' }}{{ d.label }}
+          </strong></td>
+          <td class="tr">{{ d.cnt }}</td>
+          <td class="tr"><strong>{{ fm(d.rev) }}</strong></td>
+          <td class="tr">{{ fm(avg) if d.cnt else '—' }}</td>
+          <td class="tr">
+            <div style="display:flex;align-items:center;gap:8px;justify-content:flex-end">
+              <div style="width:80px;height:8px;background:var(--border);
+                          border-radius:4px;overflow:hidden">
+                <div style="width:{{ share }}%;height:100%;
+                            background:var(--blue);border-radius:4px"></div>
+              </div>
+              {{ share }}%
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td><strong>Total</strong></td>
+            <td class="tr"><strong>{{ total_cnt_dow.v }}</strong></td>
+            <td class="tr"><strong>{{ fm(total_rev_dow.v) }}</strong></td>
+            <td class="tr"><strong>{{ fm(total_rev_dow.v / total_cnt_dow.v) if total_cnt_dow.v else '—' }}</strong></td>
+            <td class="tr"><strong>100%</strong></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    {% else %}
+    <div class="tc" style="padding:40px;color:var(--muted)">
+      No completed sales in the selected period.
+    </div>
+    {% endif %}
+  </div>
+</div>
+</div>
+
 <div id="tab-low" style="display:none">
 <div class="card">
   <div class="card-hdr">
@@ -420,8 +517,7 @@ function showTab(id, el) {
   el.classList.add('on');
 }
 
-function showSalesTab(id, el) {
-  document.getElementById('stab-panel-completed').style.display = id==='completed' ? 'block' : 'none';
+function showSalesTab(id, el) {  document.getElementById('stab-panel-completed').style.display = id==='completed' ? 'block' : 'none';
   document.getElementById('stab-panel-voided').style.display    = id==='voided'    ? 'block' : 'none';
   document.getElementById('stab-completed').className = 'btn btn-sm ' + (id==='completed' ? 'btn-blue' : 'btn-grey');
   document.getElementById('stab-voided').className    = 'btn btn-sm ' + (id==='voided'    ? 'btn-blue' : 'btn-grey');

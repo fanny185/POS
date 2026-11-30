@@ -623,6 +623,23 @@ def reports():
                     WHERE quantity <= ? ORDER BY quantity,
                     product_name COLLATE NOCASE""", (LOW_STOCK,))
 
+    # Day-of-week trends (0=Sun … 6=Sat)
+    dow_raw = q("""
+        SELECT CAST(strftime('%w', s.sale_date) AS INTEGER) AS dow,
+               COUNT(DISTINCT s.sale_id) AS cnt,
+               COALESCE(SUM(si.line_total), 0) AS rev
+        FROM sales s JOIN sale_items si ON si.sale_id=s.sale_id
+        WHERE s.sale_date BETWEEN ? AND ? AND s.status='completed'
+        GROUP BY dow ORDER BY dow
+    """, span)
+    dow_map   = {r["dow"]: r for r in dow_raw}
+    dow_labels = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]
+    dow_rows  = [{"label": dow_labels[d],
+                  "cnt":   dow_map[d]["cnt"]   if d in dow_map else 0,
+                  "rev":   dow_map[d]["rev"]   if d in dow_map else 0}
+                 for d in range(7)]
+    dow_peak  = max((r["rev"] for r in dow_rows), default=1) or 1
+
     sales_rows = q("""
         SELECT s.sale_id, substr(s.sale_date,1,10) AS date,
                substr(s.sale_date,12,5) AS time, s.total_amount,
@@ -651,6 +668,7 @@ def reports():
         prows=prows, trend=trend, top=top, low_rows=low_rows,
         sales_rows=sales_rows, completed_rows=completed_rows,
         voided_rows=voided_rows, vo_total_rev=fm(vo_total_rev),
+        dow_rows=dow_rows, dow_peak=dow_peak,
         cur=cur, fm=fm, fpct=fpct, cloud=cloud_status())
 
 
