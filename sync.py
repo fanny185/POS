@@ -187,29 +187,33 @@ def _check_connectivity(timeout=5):
 # PULL: Supabase → local SQLite
 # ------------------------------------------------------------------
 def _pull(conn):
-    """Apply all Supabase product changes to the local database.
+    """Apply all Supabase changes to the local database.
 
-    - New products added from the dashboard are inserted locally.
-    - Products edited on the dashboard are updated locally.
+    Products:
+    - New/edited products from the dashboard are upserted locally.
     - Products deleted from the dashboard are removed locally.
-    Sales are not pulled (they always originate on the shop PC).
+    - Locally dirty (synced=0) products are skipped — local edit wins.
+
+    Sales & sale_items:
+    - Sales that exist in Supabase but not locally are inserted.
+    - Already-synced (synced=1) local sales are updated from Supabase.
+    - Locally unsynced (synced=0) sales are skipped — local write wins.
+    This ensures the shop PC reports always match the online dashboard.
     """
     cur = conn.cursor()
 
+    # ── Products ──────────────────────────────────────────────────────
     sb_products = _get_all("products", {"select": "*"})
     sb_ids      = {p["product_id"] for p in sb_products}
 
-    # First: gather local products that have pending unsynced changes
     cur.execute("SELECT product_id FROM products WHERE synced = 0")
     locally_dirty = {r["product_id"] for r in cur.fetchall()}
 
-    # Also gather IDs queued for deletion locally
     cur.execute("SELECT product_id FROM deleted_products WHERE synced = 0")
     locally_deleted = {r["product_id"] for r in cur.fetchall()}
 
     for p in sb_products:
         pid = p["product_id"]
-        # Skip products that have unsaved local edits — push wins
         if pid in locally_dirty:
             continue
         cur.execute("""
@@ -228,12 +232,73 @@ def _pull(conn):
               p["selling_price"], p.get("ordering_price"),
               p.get("units_per_pack", 1)))
 
-    # Remove local products no longer in Supabase (deleted from dashboard)
     cur.execute("SELECT product_id FROM products")
     local_ids = {r["product_id"] for r in cur.fetchall()}
     for lid in local_ids:
         if lid not in sb_ids and lid not in locally_dirty and lid not in locally_deleted:
             cur.execute("DELETE FROM products WHERE product_id=?", (lid,))
+
+    conn.commit()
+
+    # ── Sales ─────────────────────────────────────────────────────────
+    # Gather local sales that are still unsynced — do NOT overwrite them
+    cur.execute("SELECT sale_id FROM sales WHERE synced = 0")
+    local_unsynced_sales = {r["sale_id"] for r in cur.fetchall()}
+
+    sb_sales = _get_all("sales", {"select": "*", "order": "sale_id.asc"})
+    for s in sb_sales:
+        sid = s["sale_id"]
+        if sid in local_unsynced_sales:
+            continue   # local write not yet pushed — skip
+        cur.execute("""
+            INSERT INTO sales
+                (sale_id, sale_date, total_amount, amount_received,
+                 change_given, status, voided_at, void_reason, synced)
+            VALUES (?,?,?,?,?,?,?,?,1)
+            ON CONFLICT(sale_id) DO UPDATE SET
+                sale_date       = excluded.sale_date,
+                total_amount    = excluded.total_amount,
+                amount_received = excluded.amount_received,
+                change_given    = excluded.change_given,
+                status          = excluded.status,
+                voided_at       = excluded.voided_at,
+                void_reason     = excluded.void_reason,
+                synced          = 1
+        """, (sid, s["sale_date"], s["total_amount"],
+              s.get("amount_received", 0), s.get("change_given", 0),
+              s.get("status", "completed"),
+              s.get("voided_at"), s.get("void_reason")))
+
+    conn.commit()
+
+    # ── Sale items ────────────────────────────────────────────────────
+    # Gather sale_item IDs whose parent sale is still unsynced
+    cur.execute("""
+        SELECT si.sale_item_id FROM sale_items si
+        JOIN sales s ON s.sale_id = si.sale_id
+        WHERE s.synced = 0
+    """)
+    local_unsynced_items = {r["sale_item_id"] for r in cur.fetchall()}
+
+    sb_items = _get_all("sale_items", {"select": "*", "order": "sale_item_id.asc"})
+    for it in sb_items:
+        iid = it["sale_item_id"]
+        if iid in local_unsynced_items:
+            continue
+        cur.execute("""
+            INSERT INTO sale_items
+                (sale_item_id, sale_id, product_id, product_name,
+                 quantity, unit_price, line_total, unit_cost, synced)
+            VALUES (?,?,?,?,?,?,?,?,1)
+            ON CONFLICT(sale_item_id) DO UPDATE SET
+                quantity   = excluded.quantity,
+                unit_price = excluded.unit_price,
+                line_total = excluded.line_total,
+                unit_cost  = excluded.unit_cost,
+                synced     = 1
+        """, (iid, it["sale_id"], it["product_id"],
+              it["product_name"], it["quantity"], it["unit_price"],
+              it["line_total"], it.get("unit_cost")))
 
     conn.commit()
 
