@@ -488,6 +488,49 @@ root.geometry("1280x800")
 root.minsize(900, 600)
 root.configure(bg=CLR_BG)
 
+# ── App icon — drawn programmatically (no external file needed) ───────────
+def _make_icon():
+    """Create a 64×64 PhotoImage icon: blue circle with a white cart."""
+    try:
+        ico = tk.PhotoImage(width=64, height=64)
+        # Fill background with blue
+        blue_hex = "#2563eb"
+        for y in range(64):
+            for x in range(64):
+                # Circle mask: only paint inside radius 30
+                if (x-32)**2 + (y-32)**2 <= 30**2:
+                    ico.put(blue_hex, (x, y))
+                else:
+                    ico.put("#00000000", (x, y))
+
+        # Draw a simple cart shape in white using rectangles/lines
+        # Cart body: rectangle 18,28 -> 46,42
+        for y in range(28, 42):
+            for x in range(18, 47):
+                if (x-32)**2 + (y-32)**2 <= 30**2:
+                    ico.put("white", (x, y))
+
+        # Cart handle: arc-like top-left to top-right
+        for x in range(14, 20):
+            for y in range(18, 29):
+                if (x-32)**2 + (y-32)**2 <= 30**2:
+                    ico.put("white", (x, y))
+
+        # Cart wheels (circles at bottom)
+        for cx, cy in [(24, 46), (40, 46)]:
+            for y in range(cy-4, cy+5):
+                for x in range(cx-4, cx+5):
+                    if (x-cx)**2 + (y-cy)**2 <= 16 and (x-32)**2+(y-32)**2<=30**2:
+                        ico.put("white", (x, y))
+
+        return ico
+    except Exception:
+        return None
+
+_app_icon = _make_icon()
+if _app_icon:
+    root.iconphoto(True, _app_icon)
+
 # Detect screen size and set a flag for tablet-like screens
 _sw = root.winfo_screenwidth()
 _sh = root.winfo_screenheight()
@@ -5027,22 +5070,6 @@ def show_login():
                        bg=t["bg"], fg=t["red"], wraplength=280)
     err_lbl.pack(fill="x", pady=(0, 8))
 
-    # Sign In button — disabled until both fields have content
-    sign_in_btn = ttk.Button(frame, text="Sign In →",
-                             style="Accent.TButton",
-                             command=attempt_login,
-                             state="disabled")
-    sign_in_btn.pack(fill="x", pady=(0, 4))
-
-    def _check_fields(*_):
-        if uname_var.get().strip() and pw_var.get():
-            sign_in_btn.config(state="normal")
-        else:
-            sign_in_btn.config(state="disabled")
-
-    uname_var.trace_add("write", _check_fields)
-    pw_var.trace_add("write",    _check_fields)
-
     def attempt_login(event=None):
         uname  = uname_var.get().strip()
         pw     = pw_var.get()
@@ -5065,6 +5092,22 @@ def show_login():
                     f"{remaining} attempt{'s' if remaining != 1 else ''} remaining."
                 )
             pw_entry.focus_set()
+
+    # Sign In button — disabled until both fields have content
+    sign_in_btn = ttk.Button(frame, text="Sign In →",
+                             style="Accent.TButton",
+                             command=attempt_login,
+                             state="disabled")
+    sign_in_btn.pack(fill="x", pady=(0, 4))
+
+    def _check_fields(*_):
+        if uname_var.get().strip() and pw_var.get():
+            sign_in_btn.config(state="normal")
+        else:
+            sign_in_btn.config(state="disabled")
+
+    uname_var.trace_add("write", _check_fields)
+    pw_var.trace_add("write",    _check_fields)
 
     login_win.bind("<Return>", attempt_login)
     uname_entry.focus_set()
