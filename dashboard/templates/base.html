@@ -94,7 +94,7 @@ a:hover{text-decoration:underline}
 .nav a:hover,.nav a.on{background:var(--blue);color:#fff;text-decoration:none}
 .nav-right{margin-left:auto;display:flex;align-items:center;gap:8px;padding:0 12px}
 .cloud-pill{font-size:.75rem;padding:4px 10px;border-radius:99px;
-            background:#374151;color:#9ca3af;white-space:nowrap}
+            background:#374151;color:var(--nav-fg);white-space:nowrap}
 .nav-signout{background:#7f1d1d;color:#fca5a5;padding:7px 14px;border-radius:6px;
              font-size:.82rem;font-weight:600;cursor:pointer;border:none}
 .nav-signout:hover{background:#991b1b}
@@ -265,7 +265,7 @@ input:focus,select:focus,textarea:focus{
       🔄
     </button>
     <span class="cloud-pill" id="cpill">…</span>
-    <span id="last-sync-lbl" style="font-size:.72rem;color:#9ca3af;white-space:nowrap;padding:0 6px"></span>
+    <span id="last-sync-lbl" style="font-size:.72rem;color:var(--nav-fg);white-space:nowrap;padding:0 6px"></span>
     <form method="post" action="{{ url_for('logout') }}" style="margin:0">
       <button class="nav-signout" type="submit">Sign out</button>
     </form>
