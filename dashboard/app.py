@@ -838,7 +838,19 @@ def product_restock(pid):
                     if new_cost<0: raise ValueError
                 except ValueError: error="Ordering price must be a valid non-negative number."
             if not error:
-                run("UPDATE products SET quantity=quantity+?,ordering_price=COALESCE(?,ordering_price),synced=0 WHERE product_id=?",(added,new_cost,pid))
+                # Weighted average cost: blend old and new ordering price
+                final_cost = new_cost
+                old_op = prod["ordering_price"]
+                if new_cost is not None and old_op is not None and new_cost != old_op:
+                    old_units  = prod["quantity"]
+                    new_units  = added
+                    old_uc     = old_op    / units
+                    new_uc     = new_cost  / units
+                    total_u    = old_units + new_units
+                    if total_u > 0:
+                        blended_uc = (old_units*old_uc + new_units*new_uc) / total_u
+                        final_cost = round(blended_uc * units, 4)
+                run("UPDATE products SET quantity=quantity+?,ordering_price=COALESCE(?,ordering_price),synced=0 WHERE product_id=?",(added,final_cost,pid))
                 updated=q1("SELECT * FROM products WHERE product_id=?",(pid,))
                 if updated: _push_product_to_supabase(updated)
                 flash(f"✓ Added {added} units to '{prod['product_name']}'. New stock: {prod['quantity']+added}.","success")

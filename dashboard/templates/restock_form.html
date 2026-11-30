@@ -103,10 +103,17 @@
   <div class="card" style="margin-bottom:16px">
     <div class="card-hdr"><h2>Update ordering price (optional)</h2></div>
     <div class="card-body">
-      <input type="number" name="cost" value="{{ f.cost }}" min="0" step="0.01"
-             placeholder="Leave blank to keep current price" class="rf-sm-input"/>
+      <input type="number" name="cost" id="f_cost" value="{{ f.cost }}" min="0" step="0.01"
+             placeholder="Leave blank to keep current price" class="rf-sm-input"
+             oninput="updateBlend()"/>
       <div style="font-size:.78rem;color:var(--muted);margin-top:5px">
+        Current: <strong>{{ fm(prod.ordering_price) if prod.ordering_price is not none else '—' }}</strong> per pack.
         Only update if your supplier changed their price.
+      </div>
+      <!-- Weighted average preview -->
+      <div id="blend-preview" style="display:none;margin-top:10px;padding:9px 13px;
+           border-radius:7px;background:color-mix(in srgb,var(--blue) 10%,var(--card));
+           border:1px solid var(--blue);font-size:.82rem;color:var(--text)">
       </div>
     </div>
   </div>
@@ -122,6 +129,7 @@
 <script>
 var currentQty = {{ prod.quantity }};
 var packSize   = {{ units }};
+var currentCost = {{ prod.ordering_price if prod.ordering_price is not none else 'null' }};
 
 function updateResult() {
   var amount = parseInt(document.getElementById('f_amount').value);
@@ -135,6 +143,35 @@ function updateResult() {
   var el     = document.getElementById('result-preview');
   el.style.display = 'block';
   el.textContent   = '✓  Adds ' + added + ' units  →  New stock: ' + (currentQty + added);
+  updateBlend();
+}
+
+function updateBlend() {
+  var bp = document.getElementById('blend-preview');
+  if (!bp) return;
+  var newCost = parseFloat(document.getElementById('f_cost').value);
+  if (isNaN(newCost) || newCost <= 0 || currentCost === null || newCost === currentCost) {
+    bp.style.display = 'none';
+    return;
+  }
+  var amountEl = document.getElementById('f_amount');
+  var amount   = parseInt(amountEl ? amountEl.value : 0);
+  if (isNaN(amount) || amount < 1) { bp.style.display = 'none'; return; }
+  var modeEl = document.querySelector('input[name="mode"]:checked');
+  var mode   = modeEl ? modeEl.value : 'units';
+  var added  = mode === 'packs' ? amount * packSize : amount;
+  var oldUC  = currentCost / packSize;
+  var newUC  = newCost     / packSize;
+  var total  = currentQty + added;
+  var blendedUC   = (currentQty * oldUC + added * newUC) / total;
+  var blendedPack = (blendedUC * packSize).toFixed(4);
+  bp.style.display = 'block';
+  bp.innerHTML =
+    '<strong>⚖ Price blending (weighted average):</strong><br>' +
+    'Old: ' + currentCost.toFixed(2) + '/pack × ' + currentQty + ' units &nbsp;+&nbsp; ' +
+    'New: ' + newCost.toFixed(2) + '/pack × ' + added + ' units<br>' +
+    '→ <strong>Blended cost: ' + blendedPack + ' / pack</strong> ' +
+    '(' + (blendedUC).toFixed(4) + ' / unit)';
 }
 updateResult();
 </script>

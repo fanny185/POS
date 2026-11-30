@@ -1881,13 +1881,40 @@ def open_restock_dialog(parent, product):
                                      parent=dialog)
                 return
 
+        # Weighted average cost — blend old and new ordering price
+        # based on existing vs new units so cost stays accurate
+        if new_cost is not None and pack_cost is not None and new_cost != pack_cost:
+            old_units   = quantity
+            new_units   = added
+            old_uc      = pack_cost / units        # cost per single unit (old)
+            new_uc      = new_cost  / units        # cost per single unit (new)
+            total_units = old_units + new_units
+            if total_units > 0:
+                blended_uc   = (old_units * old_uc + new_units * new_uc) / total_units
+                blended_pack = round(blended_uc * units, 4)   # back to per-pack
+            else:
+                blended_pack = new_cost
+            final_cost = blended_pack
+            # Show the user what blending happened
+            messagebox.showinfo(
+                "Cost Blended",
+                f"Previous cost:  {pack_cost:.2f} / pack\n"
+                f"New batch cost: {new_cost:.2f} / pack\n\n"
+                f"Weighted average: {final_cost:.4f} / pack\n"
+                f"({old_units} old units × {old_uc:.4f}  +  "
+                f"{new_units} new units × {new_uc:.4f})",
+                parent=dialog
+            )
+        else:
+            final_cost = new_cost   # None = keep existing, or same price
+
         cursor.execute("""
             UPDATE products
             SET quantity = quantity + ?,
                 ordering_price = COALESCE(?, ordering_price),
                 synced = 0
             WHERE product_id = ?
-        """, (added, new_cost, pid))
+        """, (added, final_cost, pid))
         connection.commit()
         dialog.destroy()
         notify_products_changed()
