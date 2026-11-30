@@ -488,48 +488,70 @@ root.geometry("1280x800")
 root.minsize(900, 600)
 root.configure(bg=CLR_BG)
 
-# ── App icon — drawn programmatically (no external file needed) ───────────
+# ── App icon — drawn on a hidden canvas then set as window icon ───────────
 def _make_icon():
-    """Create a 64×64 PhotoImage icon: blue circle with a white cart."""
+    """Render a 32×32 blue cart icon using an off-screen canvas."""
     try:
-        ico = tk.PhotoImage(width=64, height=64)
-        # Fill background with blue
-        blue_hex = "#2563eb"
-        for y in range(64):
-            for x in range(64):
-                # Circle mask: only paint inside radius 30
-                if (x-32)**2 + (y-32)**2 <= 30**2:
-                    ico.put(blue_hex, (x, y))
-                else:
-                    ico.put("#00000000", (x, y))
-
-        # Draw a simple cart shape in white using rectangles/lines
-        # Cart body: rectangle 18,28 -> 46,42
-        for y in range(28, 42):
-            for x in range(18, 47):
-                if (x-32)**2 + (y-32)**2 <= 30**2:
-                    ico.put("white", (x, y))
-
-        # Cart handle: arc-like top-left to top-right
-        for x in range(14, 20):
-            for y in range(18, 29):
-                if (x-32)**2 + (y-32)**2 <= 30**2:
-                    ico.put("white", (x, y))
-
-        # Cart wheels (circles at bottom)
-        for cx, cy in [(24, 46), (40, 46)]:
-            for y in range(cy-4, cy+5):
-                for x in range(cx-4, cx+5):
-                    if (x-cx)**2 + (y-cy)**2 <= 16 and (x-32)**2+(y-32)**2<=30**2:
-                        ico.put("white", (x, y))
-
-        return ico
+        SIZE = 32
+        cv = tk.Canvas(root, width=SIZE, height=SIZE,
+                       bg="#2563eb", highlightthickness=0)
+        # Cart body
+        cv.create_rectangle(4, 13, 26, 22,
+                            fill="white", outline="white")
+        # Cart handle bar
+        cv.create_line(2, 8, 6, 8, 6, 13,
+                       fill="white", width=2)
+        # Cart top bar
+        cv.create_line(6, 8, 26, 8,
+                       fill="white", width=2)
+        # Cart wheels
+        cv.create_oval(8, 23, 14, 29,  fill="white", outline="white")
+        cv.create_oval(18, 23, 24, 29, fill="white", outline="white")
+        # Render to photo
+        cv.update()
+        photo = tk.PhotoImage(width=SIZE, height=SIZE)
+        for y in range(SIZE):
+            for x in range(SIZE):
+                colour = cv.cget("bg")
+                photo.put(colour, (x, y))
+        # Draw simple shapes manually for reliability
+        # Blue background
+        for y in range(SIZE):
+            row = " ".join(["#2563eb"] * SIZE)
+            photo.put("{" + row + "}", (0, y))
+        # White cart body rows 13-22, cols 4-26
+        for y in range(13, 23):
+            for x in range(4, 27):
+                photo.put("white", (x, y))
+        # White top bar rows 7-9, cols 6-27
+        for y in range(7, 10):
+            for x in range(6, 27):
+                photo.put("white", (x, y))
+        # White handle rows 7-13, cols 4-7
+        for y in range(7, 14):
+            for x in range(4, 8):
+                photo.put("white", (x, y))
+        # Left wheel
+        for dy in range(-3, 4):
+            for dx in range(-3, 4):
+                if dx*dx + dy*dy <= 9:
+                    photo.put("white", (10+dx, 26+dy))
+        # Right wheel
+        for dy in range(-3, 4):
+            for dx in range(-3, 4):
+                if dx*dx + dy*dy <= 9:
+                    photo.put("white", (21+dx, 26+dy))
+        cv.destroy()
+        return photo
     except Exception:
         return None
 
 _app_icon = _make_icon()
 if _app_icon:
-    root.iconphoto(True, _app_icon)
+    try:
+        root.iconphoto(True, _app_icon)
+    except Exception:
+        pass
 
 # Detect screen size and set a flag for tablet-like screens
 _sw = root.winfo_screenwidth()
@@ -932,8 +954,10 @@ def go_to(key, product_id=None, action=None):
 
         for name, button in nav_buttons.items():
             active = name == key
+            t = _THEMES[_current_theme["name"]]
             button.config(
-                bg=CLR_BLUE if active else CLR_DARK,
+                bg=t["nav_active"] if active else t["nav_bg"],
+                fg="white",
                 font=(FONT_FAMILY, 10, "bold" if active else "normal")
             )
 
@@ -967,7 +991,7 @@ for _key, _label in NAV_ITEMS:
 tk.Label(
     nav_bar, text=f"  {STORE_NAME}  ",
     font=(FONT_FAMILY, 11, "bold"),
-    bg=CLR_DARK, fg=CLR_MUTED
+    bg=CLR_DARK, fg="#9ca3af"
 ).pack(side="left", padx=(20, 0))
 
 tk.Button(
@@ -5007,6 +5031,12 @@ def show_login():
     login_win.resizable(False, False)
     login_win.configure(bg=t["bg"])
     login_win.grab_set()
+    # Apply the same icon
+    if _app_icon:
+        try:
+            login_win.iconphoto(False, _app_icon)
+        except Exception:
+            pass
 
     # Centre on screen
     login_win.update_idletasks()
@@ -5093,18 +5123,34 @@ def show_login():
                 )
             pw_entry.focus_set()
 
-    # Sign In button — disabled until both fields have content
-    sign_in_btn = ttk.Button(frame, text="Sign In →",
-                             style="Accent.TButton",
-                             command=attempt_login,
-                             state="disabled")
-    sign_in_btn.pack(fill="x", pady=(0, 4))
+    # Sign In button — tk.Button for reliable colour control when enabled/disabled
+    sign_in_btn = tk.Button(
+        frame, text="Sign In  →",
+        font=(FONT_FAMILY, 12, "bold"),
+        bg="#475569", fg="#94a3b8",         # starts disabled-looking
+        activebackground=t["blue"],
+        activeforeground="white",
+        relief="flat", bd=0, pady=12,
+        cursor="hand2",
+        command=attempt_login,
+        state="disabled"
+    )
+    sign_in_btn.pack(fill="x", pady=(4, 0))
 
     def _check_fields(*_):
         if uname_var.get().strip() and pw_var.get():
-            sign_in_btn.config(state="normal")
+            sign_in_btn.config(
+                state="normal",
+                bg=t["blue"], fg="white"
+            )
         else:
-            sign_in_btn.config(state="disabled")
+            sign_in_btn.config(
+                state="disabled",
+                bg="#475569", fg="#94a3b8"
+            )
+
+    uname_var.trace_add("write", _check_fields)
+    pw_var.trace_add("write",    _check_fields)
 
     uname_var.trace_add("write", _check_fields)
     pw_var.trace_add("write",    _check_fields)
