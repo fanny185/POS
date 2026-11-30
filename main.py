@@ -4972,6 +4972,22 @@ def show_login():
                        bg=t["bg"], fg=t["red"], wraplength=280)
     err_lbl.pack(fill="x", pady=(0, 8))
 
+    # Sign In button — disabled until both fields have content
+    sign_in_btn = ttk.Button(frame, text="Sign In →",
+                             style="Accent.TButton",
+                             command=attempt_login,
+                             state="disabled")
+    sign_in_btn.pack(fill="x", pady=(0, 4))
+
+    def _check_fields(*_):
+        if uname_var.get().strip() and pw_var.get():
+            sign_in_btn.config(state="normal")
+        else:
+            sign_in_btn.config(state="disabled")
+
+    uname_var.trace_add("write", _check_fields)
+    pw_var.trace_add("write",    _check_fields)
+
     def attempt_login(event=None):
         uname  = uname_var.get().strip()
         pw     = pw_var.get()
@@ -4994,9 +5010,6 @@ def show_login():
                     f"{remaining} attempt{'s' if remaining != 1 else ''} remaining."
                 )
             pw_entry.focus_set()
-
-    ttk.Button(frame, text="Sign In", style="Accent.TButton",
-               command=attempt_login).pack(fill="x", pady=(0, 4))
 
     login_win.bind("<Return>", attempt_login)
     uname_entry.focus_set()
