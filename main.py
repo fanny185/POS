@@ -488,60 +488,45 @@ root.geometry("1280x800")
 root.minsize(900, 600)
 root.configure(bg=CLR_BG)
 
-# ── App icon — drawn on a hidden canvas then set as window icon ───────────
+# ── App icon — load icon.ico if bundled, otherwise draw fallback ──────────
 def _make_icon():
-    """Render a 32×32 blue cart icon using an off-screen canvas."""
+    """Load icon.ico from the exe directory; fall back to a drawn icon."""
+    # When running as exe, _MEIPASS or exe dir contains icon.ico
+    import sys as _sys
+    for base in [
+        os.path.dirname(_sys.executable),          # next to .exe
+        getattr(_sys, '_MEIPASS', None),            # PyInstaller bundle
+        os.path.dirname(os.path.abspath(__file__)), # dev mode
+    ]:
+        if base is None:
+            continue
+        ico_path = os.path.join(base, 'icon.ico')
+        if os.path.exists(ico_path):
+            try:
+                return tk.PhotoImage(file=ico_path)
+            except Exception:
+                pass
+    # Fallback: draw a simple icon
     try:
         SIZE = 32
-        cv = tk.Canvas(root, width=SIZE, height=SIZE,
-                       bg="#2563eb", highlightthickness=0)
-        # Cart body
-        cv.create_rectangle(4, 13, 26, 22,
-                            fill="white", outline="white")
-        # Cart handle bar
-        cv.create_line(2, 8, 6, 8, 6, 13,
-                       fill="white", width=2)
-        # Cart top bar
-        cv.create_line(6, 8, 26, 8,
-                       fill="white", width=2)
-        # Cart wheels
-        cv.create_oval(8, 23, 14, 29,  fill="white", outline="white")
-        cv.create_oval(18, 23, 24, 29, fill="white", outline="white")
-        # Render to photo
-        cv.update()
         photo = tk.PhotoImage(width=SIZE, height=SIZE)
-        for y in range(SIZE):
-            for x in range(SIZE):
-                colour = cv.cget("bg")
-                photo.put(colour, (x, y))
-        # Draw simple shapes manually for reliability
-        # Blue background
         for y in range(SIZE):
             row = " ".join(["#2563eb"] * SIZE)
             photo.put("{" + row + "}", (0, y))
-        # White cart body rows 13-22, cols 4-26
         for y in range(13, 23):
             for x in range(4, 27):
                 photo.put("white", (x, y))
-        # White top bar rows 7-9, cols 6-27
         for y in range(7, 10):
             for x in range(6, 27):
                 photo.put("white", (x, y))
-        # White handle rows 7-13, cols 4-7
         for y in range(7, 14):
             for x in range(4, 8):
                 photo.put("white", (x, y))
-        # Left wheel
         for dy in range(-3, 4):
             for dx in range(-3, 4):
                 if dx*dx + dy*dy <= 9:
                     photo.put("white", (10+dx, 26+dy))
-        # Right wheel
-        for dy in range(-3, 4):
-            for dx in range(-3, 4):
-                if dx*dx + dy*dy <= 9:
                     photo.put("white", (21+dx, 26+dy))
-        cv.destroy()
         return photo
     except Exception:
         return None
@@ -552,6 +537,17 @@ if _app_icon:
         root.iconphoto(True, _app_icon)
     except Exception:
         pass
+# Also set .ico natively for Windows taskbar
+import sys as _sys_ico
+for _base in [os.path.dirname(_sys_ico.executable),
+              getattr(_sys_ico, '_MEIPASS', None),
+              os.path.dirname(os.path.abspath(__file__))]:
+    if _base and os.path.exists(os.path.join(_base, 'icon.ico')):
+        try:
+            root.iconbitmap(os.path.join(_base, 'icon.ico'))
+        except Exception:
+            pass
+        break
 
 # Detect screen size and set a flag for tablet-like screens
 _sw = root.winfo_screenwidth()
