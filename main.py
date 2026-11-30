@@ -490,23 +490,20 @@ root.configure(bg=CLR_BG)
 
 # ── App icon — load icon.ico if bundled, otherwise draw fallback ──────────
 def _make_icon():
-    """Load icon.ico from the exe directory; fall back to a drawn icon."""
-    # When running as exe, _MEIPASS or exe dir contains icon.ico
+    """Load icon.ico; return (PhotoImage, ico_path) tuple."""
     import sys as _sys
-    for base in [
-        os.path.dirname(_sys.executable),          # next to .exe
-        getattr(_sys, '_MEIPASS', None),            # PyInstaller bundle
-        os.path.dirname(os.path.abspath(__file__)), # dev mode
-    ]:
-        if base is None:
-            continue
-        ico_path = os.path.join(base, 'icon.ico')
-        if os.path.exists(ico_path):
+    candidates = [
+        os.path.join(os.path.dirname(_sys.executable), 'icon.ico'),
+        os.path.join(getattr(_sys, '_MEIPASS', ''), 'icon.ico'),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icon.ico'),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
             try:
-                return tk.PhotoImage(file=ico_path)
+                return tk.PhotoImage(file=path), path
             except Exception:
                 pass
-    # Fallback: draw a simple icon
+    # Fallback drawn icon
     try:
         SIZE = 32
         photo = tk.PhotoImage(width=SIZE, height=SIZE)
@@ -527,27 +524,22 @@ def _make_icon():
                 if dx*dx + dy*dy <= 9:
                     photo.put("white", (10+dx, 26+dy))
                     photo.put("white", (21+dx, 26+dy))
-        return photo
+        return photo, None
     except Exception:
-        return None
+        return None, None
 
-_app_icon = _make_icon()
+_app_icon, _ico_path = _make_icon()
 if _app_icon:
     try:
         root.iconphoto(True, _app_icon)
     except Exception:
         pass
-# Also set .ico natively for Windows taskbar
-import sys as _sys_ico
-for _base in [os.path.dirname(_sys_ico.executable),
-              getattr(_sys_ico, '_MEIPASS', None),
-              os.path.dirname(os.path.abspath(__file__))]:
-    if _base and os.path.exists(os.path.join(_base, 'icon.ico')):
-        try:
-            root.iconbitmap(os.path.join(_base, 'icon.ico'))
-        except Exception:
-            pass
-        break
+if _ico_path:
+    try:
+        root.iconbitmap(_ico_path)
+    except Exception:
+        pass
+
 
 # Detect screen size and set a flag for tablet-like screens
 _sw = root.winfo_screenwidth()
@@ -5019,7 +5011,7 @@ bind_navigation_keys(root)
 
 
 def show_login():
-    """Show a login dialog before the main window. Returns True if authenticated."""
+    """Login screen shown before the main window opens."""
     t = _THEMES[_current_theme["name"]]
 
     login_win = tk.Toplevel()
@@ -5027,143 +5019,142 @@ def show_login():
     login_win.resizable(False, False)
     login_win.configure(bg=t["bg"])
     login_win.grab_set()
-    # Apply the same icon
+
     if _app_icon:
         try:
             login_win.iconphoto(False, _app_icon)
         except Exception:
             pass
+    if _ico_path:
+        try:
+            login_win.iconbitmap(_ico_path)
+        except Exception:
+            pass
 
-    # Centre on screen
+    # Size and centre
+    W, H = 380, 480
     login_win.update_idletasks()
-    w, h = 400, 420
-    sw = login_win.winfo_screenwidth()
-    sh = login_win.winfo_screenheight()
-    login_win.geometry(f"{w}x{h}+{(sw-w)//2}+{(sh-h)//2}")
+    sx = login_win.winfo_screenwidth()
+    sy = login_win.winfo_screenheight()
+    login_win.geometry(f"{W}x{H}+{(sx-W)//2}+{(sy-H)//2}")
 
-    # Hide main window until logged in
     root.withdraw()
-
     authenticated = {"ok": False}
     attempts      = {"n": 0}
 
-    # ── Logo / branding header ────────────────────────────────────────────
-    logo_bar = tk.Frame(login_win, bg=t["nav_bg"], pady=0)
-    logo_bar.pack(fill="x")
+    # ── Branding strip ───────────────────────────────────────────────
+    bar = tk.Frame(login_win, bg=t["nav_bg"])
+    bar.pack(fill="x")
 
-    # Icon row
-    icon_row = tk.Frame(logo_bar, bg=t["nav_bg"])
-    icon_row.pack(pady=(22, 4))
+    row = tk.Frame(bar, bg=t["nav_bg"])
+    row.pack(pady=(14, 12))
 
-    # Cart icon in a blue circle-ish box
-    icon_box = tk.Frame(icon_row, bg=t["blue"],
-                        padx=14, pady=8)
-    icon_box.pack()
-    tk.Label(icon_box, text="🛒", font=(FONT_FAMILY, 28),
+    icon_box = tk.Frame(row, bg=t["blue"], padx=10, pady=6)
+    icon_box.pack(side="left", padx=(0, 14))
+    tk.Label(icon_box, text="🛒", font=(FONT_FAMILY, 22),
              bg=t["blue"], fg="white").pack()
 
-    # App name
-    tk.Label(logo_bar, text="RetailPOS",
-             font=(FONT_FAMILY, 20, "bold"),
-             bg=t["nav_bg"], fg="white").pack(pady=(6, 2))
-    tk.Label(logo_bar, text="Point of Sale System",
+    txt = tk.Frame(row, bg=t["nav_bg"])
+    txt.pack(side="left")
+    tk.Label(txt, text="RetailPOS",
+             font=(FONT_FAMILY, 18, "bold"),
+             bg=t["nav_bg"], fg="white").pack(anchor="w")
+    tk.Label(txt, text="Point of Sale System",
              font=(FONT_FAMILY, 9),
-             bg=t["nav_bg"], fg=t["nav_fg"]).pack(pady=(0, 18))
+             bg=t["nav_bg"], fg=t["nav_fg"]).pack(anchor="w")
 
-    # Sign-in subtitle
+    # ── Form ─────────────────────────────────────────────────────────
     tk.Label(login_win, text="Sign in to continue",
-             font=FONT_SMALL, bg=t["bg"], fg=t["muted"]).pack(pady=(16, 4))
+             font=FONT_SMALL, bg=t["bg"],
+             fg=t["muted"]).pack(pady=(14, 4))
 
-    frame = tk.Frame(login_win, bg=t["bg"])
-    frame.pack(fill="x", padx=40)
+    frm = tk.Frame(login_win, bg=t["bg"])
+    frm.pack(fill="x", padx=36)
 
-    # Username
-    tk.Label(frame, text="Username", font=FONT_NORMAL,
+    tk.Label(frm, text="Username", font=FONT_NORMAL,
              bg=t["bg"], fg=t["text"], anchor="w").pack(fill="x")
-    uname_var = tk.StringVar()
-    uname_entry = ttk.Entry(frame, textvariable=uname_var, width=28)
-    uname_entry.pack(fill="x", pady=(3, 10))
+    uname_var   = tk.StringVar()
+    uname_entry = ttk.Entry(frm, textvariable=uname_var)
+    uname_entry.pack(fill="x", pady=(3, 12))
 
-    # Password
-    tk.Label(frame, text="Password", font=FONT_NORMAL,
+    tk.Label(frm, text="Password", font=FONT_NORMAL,
              bg=t["bg"], fg=t["text"], anchor="w").pack(fill="x")
     pw_var   = tk.StringVar()
-    pw_entry = ttk.Entry(frame, textvariable=pw_var, show="*", width=28)
-    pw_entry.pack(fill="x", pady=(3, 6))
+    pw_entry = ttk.Entry(frm, textvariable=pw_var, show="*")
+    pw_entry.pack(fill="x", pady=(3, 4))
 
     err_var = tk.StringVar()
-    err_lbl = tk.Label(frame, textvariable=err_var, font=FONT_SMALL,
-                       bg=t["bg"], fg=t["red"], wraplength=280)
-    err_lbl.pack(fill="x", pady=(0, 8))
+    tk.Label(frm, textvariable=err_var, font=FONT_SMALL,
+             bg=t["bg"], fg=t["red"],
+             wraplength=300, anchor="w").pack(fill="x", pady=(4, 0))
+
+    # ── Button (outside frm so it never gets clipped) ────────────────
+    sign_in_btn = tk.Button(
+        login_win,
+        text="  Sign In  →  ",
+        font=(FONT_FAMILY, 13, "bold"),
+        bg="#334155", fg="#64748b",
+        activebackground=t["blue"],
+        activeforeground="white",
+        relief="flat", bd=0, pady=14,
+        cursor="hand2",
+        command=lambda: attempt_login(),
+        state="disabled"
+    )
+    sign_in_btn.pack(fill="x", padx=36, pady=(14, 6))
+
+    tk.Label(login_win,
+             text="Default:  admin  /  admin1234",
+             font=(FONT_FAMILY, 8),
+             bg=t["bg"], fg=t["muted"]).pack()
 
     def attempt_login(event=None):
-        uname  = uname_var.get().strip()
-        pw     = pw_var.get()
-        stored_user = get_setting("app_username", "admin")
-        stored_hash = get_setting("app_password_hash", _hash_pw("admin1234"))
-
-        if uname == stored_user and _hash_pw(pw) == stored_hash:
+        if sign_in_btn["state"] == "disabled":
+            return
+        u = uname_var.get().strip()
+        p = pw_var.get()
+        su = get_setting("app_username", "admin")
+        sh = get_setting("app_password_hash", _hash_pw("admin1234"))
+        if u == su and _hash_pw(p) == sh:
             authenticated["ok"] = True
             login_win.destroy()
         else:
             attempts["n"] += 1
             pw_var.set("")
             if attempts["n"] >= 5:
-                err_var.set("Too many failed attempts. The application will close.")
-                login_win.after(2000, lambda: (login_win.destroy(), root.destroy()))
+                err_var.set("Too many failed attempts. App will close.")
+                login_win.after(2000,
+                    lambda: (login_win.destroy(), root.destroy()))
             else:
-                remaining = 5 - attempts["n"]
+                left = 5 - attempts["n"]
                 err_var.set(
                     f"Incorrect username or password. "
-                    f"{remaining} attempt{'s' if remaining != 1 else ''} remaining."
+                    f"{left} attempt{'s' if left != 1 else ''} left."
                 )
             pw_entry.focus_set()
 
-    # Sign In button — tk.Button for reliable colour control when enabled/disabled
-    sign_in_btn = tk.Button(
-        frame, text="Sign In  →",
-        font=(FONT_FAMILY, 12, "bold"),
-        bg="#475569", fg="#94a3b8",         # starts disabled-looking
-        activebackground=t["blue"],
-        activeforeground="white",
-        relief="flat", bd=0, pady=12,
-        cursor="hand2",
-        command=attempt_login,
-        state="disabled"
-    )
-    sign_in_btn.pack(fill="x", pady=(4, 0))
-
-    def _check_fields(*_):
+    def _chk(*_):
         if uname_var.get().strip() and pw_var.get():
-            sign_in_btn.config(
-                state="normal",
-                bg=t["blue"], fg="white"
-            )
+            sign_in_btn.config(state="normal",
+                               bg=t["blue"], fg="white")
         else:
-            sign_in_btn.config(
-                state="disabled",
-                bg="#475569", fg="#94a3b8"
-            )
+            sign_in_btn.config(state="disabled",
+                               bg="#334155", fg="#64748b")
 
-    uname_var.trace_add("write", _check_fields)
-    pw_var.trace_add("write",    _check_fields)
-
-    uname_var.trace_add("write", _check_fields)
-    pw_var.trace_add("write",    _check_fields)
-
+    uname_var.trace_add("write", _chk)
+    pw_var.trace_add("write",    _chk)
     login_win.bind("<Return>", attempt_login)
     uname_entry.focus_set()
     login_win.wait_window()
 
     if authenticated["ok"]:
-        root.deiconify()   # show main window
+        root.deiconify()
         return True
-    else:
-        try:
-            root.destroy()
-        except Exception:
-            pass
-        return False
+    try:
+        root.destroy()
+    except Exception:
+        pass
+    return False
 
 
 # Start cloud sync (runs in background thread; harmless if not configured)
