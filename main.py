@@ -681,48 +681,74 @@ def apply_theme():
     root.configure(bg=t["bg"])
     nav_bar.configure(bg=t["nav_bg"])
 
+    # Collect all nav_bg-colored widgets so we can skip them or update them correctly
+    NAV_BG_COLORS = {_THEMES["light"]["nav_bg"], _THEMES["dark"]["nav_bg"]}
+    ALL_BG        = {_THEMES["light"]["bg"],     _THEMES["dark"]["bg"]}
+    ALL_CARD      = {_THEMES["light"]["card"],   _THEMES["dark"]["card"]}
+    ALL_DARK_HDR  = NAV_BG_COLORS  # dark header frames use nav_bg
+
     def _walk(widget):
         try:
             cls = widget.winfo_class()
             if cls == "Frame":
-                # nav_bar stays dark regardless
-                if widget is not nav_bar:
-                    try:
+                try:
+                    cur_bg = widget.cget("bg")
+                    if widget is nav_bar:
+                        widget.configure(bg=t["nav_bg"])
+                    elif cur_bg in NAV_BG_COLORS:
+                        # Dark header frames (top_bar, hdr, etc.) — keep dark
+                        widget.configure(bg=t["nav_bg"])
+                    elif cur_bg in ALL_CARD:
+                        widget.configure(bg=t["card"])
+                    else:
                         widget.configure(bg=t["bg"])
-                    except tk.TclError:
-                        pass
+                except tk.TclError:
+                    pass
             elif cls == "Label":
                 try:
                     cur_bg = widget.cget("bg")
-                    # keep coloured labels (green totals, etc.) — only
-                    # update labels whose bg matches the old theme bg/card
-                    old_bg_light = (_THEMES["light"]["bg"],
-                                    _THEMES["light"]["card"],
-                                    _THEMES["light"]["nav_bg"])
-                    old_bg_dark  = (_THEMES["dark"]["bg"],
-                                    _THEMES["dark"]["card"],
-                                    _THEMES["dark"]["nav_bg"])
-                    if cur_bg in old_bg_light or cur_bg in old_bg_dark:
+                    if cur_bg in NAV_BG_COLORS:
+                        # Nav bar / dark header labels — keep light foreground
+                        widget.configure(bg=t["nav_bg"], fg=t["nav_fg"])
+                    elif cur_bg in ALL_CARD:
+                        # Card labels — use card bg with text fg
+                        # But preserve coloured value labels (green/red)
+                        cur_fg = widget.cget("fg")
+                        accent = {t["green"], t["red"], t["blue"], t["amber"],
+                                  _THEMES["light"]["green"], _THEMES["dark"]["green"],
+                                  _THEMES["light"]["red"],   _THEMES["dark"]["red"],
+                                  "#166534", "#b91c1c", "#6ee7b7", "#34d399",
+                                  "#60a5fa", "#fbbf24", "#f97316"}
+                        if cur_fg not in accent:
+                            widget.configure(bg=t["card"], fg=t["text"])
+                        else:
+                            widget.configure(bg=t["card"])
+                    elif cur_bg in ALL_BG:
                         widget.configure(bg=t["bg"], fg=t["text"])
+                    # else: coloured bg label — leave alone
                 except tk.TclError:
                     pass
             elif cls == "Button":
                 try:
                     cur = widget.cget("bg")
-                    # keep red Exit and coloured action buttons
-                    if cur not in ("#991b1b", t["red"], t["green"],
-                                   t["blue"], "#b45309", "#0f766e",
-                                   "#7c3aed"):
-                        if widget is not _theme_btn:
-                            widget.configure(
-                                bg=t["nav_bg"], fg=t["nav_fg"],
-                                activebackground="#374151"
-                            )
+                    # Keep explicitly coloured buttons (Exit=red, action tiles)
+                    coloured = {"#991b1b", t["red"], t["green"], t["blue"],
+                                "#b45309", "#0f766e", "#7c3aed",
+                                _THEMES["light"]["green"], _THEMES["dark"]["green"],
+                                _THEMES["light"]["red"],   _THEMES["dark"]["red"]}
+                    if cur not in coloured and widget is not _theme_btn:
+                        if cur in NAV_BG_COLORS or cur in ALL_BG or cur in ALL_CARD:
+                            # Nav buttons handled separately below
+                            pass
                 except tk.TclError:
                     pass
             elif cls == "Canvas":
                 try:
-                    widget.configure(bg=t["card"])
+                    cur_bg = widget.cget("bg")
+                    if cur_bg in ALL_CARD:
+                        widget.configure(bg=t["card"])
+                    else:
+                        widget.configure(bg=t["bg"])
                 except tk.TclError:
                     pass
         except tk.TclError:
@@ -748,6 +774,15 @@ def apply_theme():
         bg=t["nav_bg"], fg="#94a3b8" if is_dark else "#9ca3af"
     )
 
+    # update reports preset buttons if they exist
+    try:
+        for pb in _preset_btns:
+            if pb.cget("bg") != t["blue"]:  # don't reset the active one
+                pb.configure(bg=t["card"], fg=t["text"],
+                             activebackground=t["blue"])
+    except Exception:
+        pass
+
     # re-colour tree row tags (all registered tables)
     for tv in _all_treeviews:
         try:
@@ -770,6 +805,7 @@ def apply_theme():
 # -------------------- SINGLE-WINDOW NAVIGATION --------------------
 # Registry of all Treeview widgets so apply_theme() can re-colour them
 _all_treeviews = []
+_preset_btns   = []   # reports filter preset buttons — recoloured on theme change
 
 _orig_make_table = None   # patched below after make_table is defined
 NAV_ITEMS = (
@@ -3124,25 +3160,25 @@ def build_reports(window):
              bg=CLR_DARK, fg="#6ee7b7").pack(side="right", padx=16)
 
     # ── Control / filter bar ─────────────────────────────────────────────
-    ctrl_bar = tk.Frame(window, bg="#e8eaed",
+    ctrl_bar = tk.Frame(window, bg=CLR_CARD,
                         highlightbackground=CLR_BORDER, highlightthickness=1)
     ctrl_bar.pack(fill="x", side="top")
 
     # left side – preset quick buttons
-    preset_row = tk.Frame(ctrl_bar, bg="#e8eaed")
+    preset_row = tk.Frame(ctrl_bar, bg=CLR_CARD)
     preset_row.pack(side="left", padx=6, pady=4)
 
     # right side – custom date range + group
-    date_row = tk.Frame(ctrl_bar, bg="#e8eaed")
+    date_row = tk.Frame(ctrl_bar, bg=CLR_CARD)
     date_row.pack(side="right", padx=8, pady=4)
 
     tk.Label(date_row, text="From:", font=FONT_SMALL,
-             bg="#e8eaed", fg=CLR_MUTED).pack(side="left")
+             bg=CLR_CARD, fg=CLR_MUTED).pack(side="left")
     from_entry = ttk.Entry(date_row, width=12)
     from_entry.pack(side="left", padx=(2, 8))
 
     tk.Label(date_row, text="To:", font=FONT_SMALL,
-             bg="#e8eaed", fg=CLR_MUTED).pack(side="left")
+             bg=CLR_CARD, fg=CLR_MUTED).pack(side="left")
     to_entry = ttk.Entry(date_row, width=12)
     to_entry.pack(side="left", padx=(2, 8))
 
@@ -3150,7 +3186,7 @@ def build_reports(window):
                command=lambda: apply_custom_dates()).pack(side="left", padx=4)
 
     tk.Label(date_row, text="Group:", font=FONT_SMALL,
-             bg="#e8eaed", fg=CLR_MUTED).pack(side="left", padx=(10, 2))
+             bg=CLR_CARD, fg=CLR_MUTED).pack(side="left", padx=(10, 2))
     group_var   = tk.StringVar(value="Daily")
     group_combo = ttk.Combobox(date_row, textvariable=group_var,
                                values=list(PERIODS), state="readonly", width=9)
@@ -4360,17 +4396,18 @@ def build_reports(window):
     def _pbtn(label, preset, group):
         def cmd():
             if _active_btn["b"]:
-                _active_btn["b"].config(bg="#e8eaed", fg=CLR_DARK,
+                _active_btn["b"].config(bg=CLR_CARD, fg=CLR_TEXT,
                                         font=FONT_NORMAL)
             btn.config(bg=CLR_BLUE, fg="white", font=FONT_BOLD)
             _active_btn["b"] = btn
             use_preset(preset, group)
         btn = tk.Button(preset_row, text=label, command=cmd,
                         relief="flat", bd=0, padx=10, pady=6,
-                        bg="#e8eaed", fg=CLR_DARK,
+                        bg=CLR_CARD, fg=CLR_TEXT,
                         activebackground=CLR_BLUE, activeforeground="white",
                         font=FONT_NORMAL, cursor="hand2")
         btn.pack(side="left", padx=1)
+        _preset_btns.append(btn)
         return btn
 
     _pbtn("Today",        preset_today,     "Daily")
@@ -4382,8 +4419,8 @@ def build_reports(window):
 
     tk.Button(preset_row, text="🔄 Refresh", command=load,
               relief="flat", bd=0, padx=10, pady=6,
-              bg="#e8eaed", fg=CLR_DARK,
-              activebackground="#d1d5db",
+              bg=CLR_CARD, fg=CLR_TEXT,
+              activebackground=CLR_BLUE, activeforeground="white",
               font=FONT_NORMAL, cursor="hand2").pack(side="left", padx=1)
 
     group_combo.bind("<<ComboboxSelected>>", load)
@@ -4930,7 +4967,7 @@ def show_login():
 
     # Centre on screen
     login_win.update_idletasks()
-    w, h = 360, 340
+    w, h = 400, 420
     sw = login_win.winfo_screenwidth()
     sh = login_win.winfo_screenheight()
     login_win.geometry(f"{w}x{h}+{(sw-w)//2}+{(sh-h)//2}")
@@ -4941,17 +4978,35 @@ def show_login():
     authenticated = {"ok": False}
     attempts      = {"n": 0}
 
-    # Header
-    tk.Label(login_win, text="📊", font=(FONT_FAMILY, 36),
-             bg=t["bg"]).pack(pady=(28, 2))
-    tk.Label(login_win, text=STORE_NAME,
-             font=(FONT_FAMILY, 13, "bold"),
-             bg=t["bg"], fg=t["text"]).pack()
+    # ── Logo / branding header ────────────────────────────────────────────
+    logo_bar = tk.Frame(login_win, bg=t["nav_bg"], pady=0)
+    logo_bar.pack(fill="x")
+
+    # Icon row
+    icon_row = tk.Frame(logo_bar, bg=t["nav_bg"])
+    icon_row.pack(pady=(22, 4))
+
+    # Cart icon in a blue circle-ish box
+    icon_box = tk.Frame(icon_row, bg=t["blue"],
+                        padx=14, pady=8)
+    icon_box.pack()
+    tk.Label(icon_box, text="🛒", font=(FONT_FAMILY, 28),
+             bg=t["blue"], fg="white").pack()
+
+    # App name
+    tk.Label(logo_bar, text="RetailPOS",
+             font=(FONT_FAMILY, 20, "bold"),
+             bg=t["nav_bg"], fg="white").pack(pady=(6, 2))
+    tk.Label(logo_bar, text="Point of Sale System",
+             font=(FONT_FAMILY, 9),
+             bg=t["nav_bg"], fg=t["nav_fg"]).pack(pady=(0, 18))
+
+    # Sign-in subtitle
     tk.Label(login_win, text="Sign in to continue",
-             font=FONT_SMALL, bg=t["bg"], fg=t["muted"]).pack(pady=(2, 18))
+             font=FONT_SMALL, bg=t["bg"], fg=t["muted"]).pack(pady=(16, 4))
 
     frame = tk.Frame(login_win, bg=t["bg"])
-    frame.pack(fill="x", padx=36)
+    frame.pack(fill="x", padx=40)
 
     # Username
     tk.Label(frame, text="Username", font=FONT_NORMAL,
