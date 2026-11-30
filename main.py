@@ -3505,113 +3505,158 @@ def build_reports(window):
                            highlightbackground=CLR_BORDER, highlightthickness=1)
     dow_toolbar.pack(fill="x", side="top")
 
-    dow_info_var = tk.StringVar(
-        value="Which days of the week generate the most sales?")
+    dow_info_var  = tk.StringVar(value="Avg revenue per weekday occurrence — hover a bar for details")
+    dow_view_mode = {"v": "avg"}   # "avg" or "total"
+
     tk.Label(dow_toolbar, textvariable=dow_info_var,
              font=FONT_BOLD, bg=CLR_CARD, fg=CLR_DARK,
              anchor="w").pack(side="left", padx=10, pady=6)
 
-    dow_leg = tk.Frame(dow_toolbar, bg=CLR_CARD)
-    dow_leg.pack(side="right", padx=12)
-    tk.Frame(dow_leg, bg=CLR_BLUE,  width=14, height=14).pack(side="left")
-    tk.Label(dow_leg, text=" Revenue", font=FONT_SMALL,
-             bg=CLR_CARD, fg=CLR_MUTED).pack(side="left", padx=(0,12))
-    tk.Frame(dow_leg, bg="#0ea5e9", width=14, height=14).pack(side="left")
-    tk.Label(dow_leg, text=" Sales Count", font=FONT_SMALL,
-             bg=CLR_CARD, fg=CLR_MUTED).pack(side="left")
+    # View toggle buttons
+    btn_row = tk.Frame(dow_toolbar, bg=CLR_CARD)
+    btn_row.pack(side="right", padx=8)
+
+    def _set_dow_view(mode):
+        dow_view_mode["v"] = mode
+        avg_btn.config(bg=CLR_BLUE   if mode=="avg"   else _THEMES[_current_theme["name"]]["btn_bg"],
+                       fg="white"    if mode=="avg"   else _THEMES[_current_theme["name"]]["btn_fg"])
+        tot_btn.config(bg=CLR_BLUE   if mode=="total" else _THEMES[_current_theme["name"]]["btn_bg"],
+                       fg="white"    if mode=="total" else _THEMES[_current_theme["name"]]["btn_fg"])
+        draw_dow()
+
+    avg_btn = tk.Button(btn_row, text="📊 Avg/Day", relief="flat", bd=0,
+                        padx=8, pady=4, font=FONT_SMALL, cursor="hand2",
+                        bg=CLR_BLUE, fg="white",
+                        command=lambda: _set_dow_view("avg"))
+    avg_btn.pack(side="left", padx=2)
+    tot_btn = tk.Button(btn_row, text="∑ Totals", relief="flat", bd=0,
+                        padx=8, pady=4, font=FONT_SMALL, cursor="hand2",
+                        bg=_THEMES[_current_theme["name"]]["btn_bg"],
+                        fg=_THEMES[_current_theme["name"]]["btn_fg"],
+                        command=lambda: _set_dow_view("total"))
+    tot_btn.pack(side="left", padx=2)
 
     dow_canvas = tk.Canvas(dow_tab, bg=CLR_CARD, highlightthickness=0)
     dow_canvas.pack(fill="both", expand=True, padx=6, pady=6)
 
     DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-    dow_points = []   # list of 7 dicts: {label, revenue, count}
+    dow_points = []   # list of 7 dicts
 
     def draw_dow(event=None):
-        c = dow_canvas
+        c    = dow_canvas
+        mode = dow_view_mode["v"]
         c.delete("all")
         w, h = c.winfo_width(), c.winfo_height()
         if w < 150 or h < 100:
             return
-        if not dow_points or all(d["revenue"] == 0 for d in dow_points):
+        active = [d for d in dow_points if d["count"] > 0]
+        if not active:
             c.create_text(w // 2, h // 2, fill=CLR_MUTED,
                           font=(FONT_FAMILY, 12),
                           text="No sales data for the selected period.")
             return
 
-        L, R, T, B = 72, 24, 36, 56
+        L, R, T, B = 76, 24, 36, 58
         pw_c, ph_c = w - L - R, h - T - B
-        peak_rev   = nice_ceiling(max(d["revenue"] for d in dow_points))
-        peak_cnt   = max(d["count"] for d in dow_points) or 1
-        base       = T + ph_c
-        n          = len(dow_points)
-        slot_w     = pw_c / n
-        bar_w      = max(slot_w * 0.55, 10)
+        base   = T + ph_c
+        n      = len(dow_points)
+        slot_w = pw_c / n
+        bar_w  = max(slot_w * 0.55, 10)
+
+        # Choose metric based on view
+        if mode == "avg":
+            vals    = [d["avg_rev"] for d in dow_points]
+            lbl_fn  = lambda d: f"~{fmt_money(d['avg_rev'])}" if d["count"] else ""
+            sub_fn  = lambda d: f"~{d['avg_cnt']:.1f} sales" if d["count"] else "no data"
+            y_label = "Avg Revenue/Day"
+        else:
+            vals    = [d["revenue"] for d in dow_points]
+            lbl_fn  = lambda d: fmt_money(d["revenue"]) if d["count"] else ""
+            sub_fn  = lambda d: f"{d['count']} sales" if d["count"] else "no data"
+            y_label = "Total Revenue"
+
+        peak = nice_ceiling(max(vals)) if any(v > 0 for v in vals) else 1
 
         # Grid lines
         for step in range(5):
             y   = T + ph_c * step // 4
-            val = peak_rev * (4 - step) / 4
-            c.create_line(L, y, L + pw_c, y,
-                          fill=CLR_BORDER, dash=(3, 4))
+            val = peak * (4 - step) / 4
+            c.create_line(L, y, L + pw_c, y, fill=CLR_BORDER, dash=(3, 4))
             c.create_text(L - 6, y, anchor="e", fill=CLR_MUTED,
                           font=(FONT_FAMILY, 8),
                           text=f"{val:,.0f}" if val >= 1 else "0")
 
-        # Bars
+        # Find best/worst
+        active_vals  = [vals[i] for i in range(n) if dow_points[i]["count"] > 0]
+        best_val     = max(active_vals) if active_vals else -1
+        worst_val    = min(active_vals) if active_vals else -1
+
         for i, dp in enumerate(dow_points):
-            cx   = L + slot_w * i + slot_w / 2
-            if peak_rev:
-                bar_h = max(ph_c * dp["revenue"] / peak_rev, 2)
-            else:
-                bar_h = 2
-            x0 = cx - bar_w / 2
-            x1 = cx + bar_w / 2
-            y0 = base - bar_h
+            cx    = L + slot_w * i + slot_w / 2
+            val_i = vals[i]
+            bar_h = max(ph_c * val_i / peak, 2) if peak else 2
+            x0, x1 = cx - bar_w/2, cx + bar_w/2
+            y0    = base - bar_h
 
-            # Revenue bar (blue)
-            c.create_rectangle(x0, y0, x1, base, fill=CLR_BLUE,
-                                outline="", tags=f"bar_{i}")
-            # Count overlay (light blue, narrower)
-            if dp["count"] and peak_cnt:
-                cnt_h = max(ph_c * dp["count"] / peak_cnt * 0.35, 2)
-                c.create_rectangle(x0 + bar_w*0.15, base - cnt_h,
-                                   x1 - bar_w*0.15, base,
-                                   fill="#0ea5e9", outline="",
-                                   tags=f"cnt_{i}")
+            is_best  = dp["count"] > 0 and val_i == best_val
+            is_worst = dp["count"] > 0 and val_i == worst_val and not is_best
+            colour   = (CLR_GREEN if is_best else
+                        CLR_RED   if is_worst else
+                        CLR_BLUE  if dp["count"] > 0 else CLR_BORDER)
 
-            # Revenue label above bar
-            c.create_text(cx, y0 - 4, anchor="s", fill=CLR_TEXT,
-                          font=(FONT_FAMILY, 8, "bold"),
-                          text=fmt_money(dp["revenue"]) if dp["revenue"] else "")
+            c.create_rectangle(x0, y0, x1, base, fill=colour, outline="")
 
-            # Day label below
-            c.create_text(cx, base + 4, anchor="n", fill=CLR_DARK,
-                          font=(FONT_FAMILY, 9, "bold"),
+            # Value label above bar
+            if dp["count"] > 0:
+                c.create_text(cx, y0 - 4, anchor="s",
+                              fill=CLR_TEXT, font=(FONT_FAMILY, 8, "bold"),
+                              text=lbl_fn(dp))
+
+            # Day label
+            day_col = (CLR_GREEN if is_best else
+                       CLR_RED   if is_worst else CLR_DARK)
+            c.create_text(cx, base + 4,  anchor="n",
+                          fill=day_col, font=(FONT_FAMILY, 9, "bold"),
                           text=dp["label"])
-            # Count below day
-            c.create_text(cx, base + 18, anchor="n", fill=CLR_MUTED,
-                          font=(FONT_FAMILY, 8),
-                          text=f"{dp['count']} sale{'s' if dp['count']!=1 else ''}")
+            c.create_text(cx, base + 20, anchor="n",
+                          fill=CLR_MUTED, font=(FONT_FAMILY, 8),
+                          text=sub_fn(dp))
 
-        # Y-axis label
-        c.create_text(10, T + ph_c // 2, anchor="center",
-                      fill=CLR_MUTED, font=(FONT_FAMILY, 8),
-                      angle=90, text="Revenue")
+        # Legend
+        for colour, label, x in [
+            (CLR_GREEN, "Best day",  L+10),
+            (CLR_RED,   "Worst day", L+70),
+            (CLR_BLUE,  "Others",    L+140),
+        ]:
+            c.create_rectangle(x, h-14, x+10, h-6, fill=colour, outline="")
+            c.create_text(x+14, h-10, anchor="w", fill=CLR_MUTED,
+                          font=(FONT_FAMILY, 8), text=label)
+
+        c.create_text(10, T + ph_c//2, anchor="center", fill=CLR_MUTED,
+                      font=(FONT_FAMILY, 8), angle=90, text=y_label)
 
     def dow_hover(event):
-        c = dow_canvas
-        w, h = c.winfo_width(), c.winfo_height()
+        w = dow_canvas.winfo_width()
         if w < 150 or not dow_points:
             return
-        L, R = 72, 24
-        slot_w = (w - L - R) / len(dow_points)
-        idx = int((event.x - L) / slot_w)
+        idx = int((event.x - 76) / ((w - 100) / len(dow_points)))
         if 0 <= idx < len(dow_points):
-            dp = dow_points[idx]
-            dow_info_var.set(
-                f"{dp['label']}:  {dp['count']} sale{'s' if dp['count']!=1 else ''}  "
-                f"•  Revenue: {fmt_money(dp['revenue'])}"
-            )
+            dp   = dow_points[idx]
+            mode = dow_view_mode["v"]
+            if dp["count"] == 0:
+                dow_info_var.set(f"{dp['label']}: no sales in this period")
+            elif mode == "avg":
+                dow_info_var.set(
+                    f"{dp['label']}:  avg {fmt_money(dp['avg_rev'])} / day  "
+                    f"•  {dp['avg_cnt']:.1f} avg sales/day  "
+                    f"•  across {dp['days']} {dp['label']}s"
+                )
+            else:
+                dow_info_var.set(
+                    f"{dp['label']}:  {dp['count']} sales  "
+                    f"•  Total: {fmt_money(dp['revenue'])}  "
+                    f"•  across {dp['days']} {dp['label']}s"
+                )
 
     dow_canvas.bind("<Configure>", draw_dow)
     dow_canvas.bind("<Motion>",    dow_hover)
@@ -4389,23 +4434,28 @@ def build_reports(window):
         notebook.tab(4, text=(
             f"  Low Stock ⚠ ({an})  " if an else "  Low Stock  "))
 
-        # Day-of-week data
+        # Day-of-week data — totals + averages
         cursor.execute("""
             SELECT CAST(strftime('%w', sale_date) AS INTEGER) AS dow,
-                   COUNT(DISTINCT sale_id) AS cnt,
-                   COALESCE(SUM(total_amount), 0) AS rev
+                   COUNT(DISTINCT sale_id)                   AS cnt,
+                   COALESCE(SUM(total_amount), 0)            AS rev,
+                   COUNT(DISTINCT substr(sale_date,1,10))    AS days
             FROM sales
             WHERE sale_date BETWEEN ? AND ? AND status='completed'
             GROUP BY dow
         """, span)
-        dow_map = {row[0]: (row[1], row[2]) for row in cursor.fetchall()}
+        dow_map = {row[0]: (row[1], row[2], row[3]) for row in cursor.fetchall()}
         dow_points.clear()
         for d in range(7):
-            cnt, rev = dow_map.get(d, (0, 0.0))
+            cnt, rev, days = dow_map.get(d, (0, 0.0, 0))
+            days = days or 1
             dow_points.append({
-                "label":   DOW_LABELS[d],
-                "revenue": money(rev),
-                "count":   cnt,
+                "label":    DOW_LABELS[d],
+                "revenue":  money(rev),
+                "count":    cnt,
+                "days":     days,
+                "avg_rev":  money(rev / days) if cnt else 0,
+                "avg_cnt":  round(cnt / days, 1) if cnt else 0,
             })
         draw_dow()
 
