@@ -623,35 +623,47 @@ def reports():
                     WHERE quantity <= ? ORDER BY quantity,
                     product_name COLLATE NOCASE""", (LOW_STOCK,))
 
-    # Day-of-week trends — totals + averages (0=Sun … 6=Sat)
-    dow_raw = q("""
-        SELECT CAST(strftime('%w', s.sale_date) AS INTEGER) AS dow,
-               COUNT(DISTINCT s.sale_id)                   AS cnt,
-               COALESCE(SUM(si.line_total), 0)             AS rev,
-               COUNT(DISTINCT substr(s.sale_date,1,10))    AS days
-        FROM sales s JOIN sale_items si ON si.sale_id=s.sale_id
-        WHERE s.sale_date BETWEEN ? AND ? AND s.status='completed'
-        GROUP BY dow ORDER BY dow
-    """, span)
-    dow_map    = {r["dow"]: r for r in dow_raw}
-    dow_labels = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]
-    dow_rows   = []
-    for d in range(7):
-        r    = dow_map.get(d, {})
-        cnt  = r.get("cnt",  0)
-        rev  = r.get("rev",  0)
-        days = r.get("days", 0) or 1   # avoid div/0
-        dow_rows.append({
-            "label":   dow_labels[d],
-            "cnt":     cnt,
-            "rev":     rev,
-            "days":    days,
-            "avg_rev": round(rev / days, 2) if cnt else 0,
-            "avg_cnt": round(cnt / days, 2) if cnt else 0,
-        })
-    # Peak by average revenue so the best-performing day stands out
-    dow_peak_avg = max((r["avg_rev"] for r in dow_rows), default=1) or 1
-    dow_peak     = max((r["rev"]     for r in dow_rows), default=1) or 1
+    # Day-of-week trends — all-time (default) + current period option
+    def _build_dow(sql_filter, params):
+        raw = q("""
+            SELECT CAST(strftime('%w', s.sale_date) AS INTEGER) AS dow,
+                   COUNT(DISTINCT s.sale_id)                   AS cnt,
+                   COALESCE(SUM(si.line_total), 0)             AS rev,
+                   COUNT(DISTINCT substr(s.sale_date,1,10))    AS days
+            FROM sales s JOIN sale_items si ON si.sale_id=s.sale_id
+            WHERE """ + sql_filter + """ AND s.status='completed'
+            GROUP BY dow ORDER BY dow
+        """, params)
+        dm = {r["dow"]: r for r in raw}
+        dow_labels = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]
+        rows = []
+        for d in range(7):
+            r    = dm.get(d, {})
+            cnt  = r.get("cnt",  0)
+            rev  = r.get("rev",  0)
+            days = r.get("days", 0) or 1
+            rows.append({
+                "label":   dow_labels[d],
+                "cnt":     cnt, "rev": rev, "days": days,
+                "avg_rev": round(rev / days, 2) if cnt else 0,
+                "avg_cnt": round(cnt / days, 2) if cnt else 0,
+            })
+        return rows
+
+    # All-time data (no date filter) — the main view
+    dow_rows_all    = _build_dow("1=1", ())
+    # Period-scoped data
+    dow_rows_period = _build_dow("s.sale_date BETWEEN ? AND ?", span)
+
+    def _dow_peak(rows):
+        return max((r["avg_rev"] for r in rows), default=1) or 1
+
+    dow_peak_avg        = _dow_peak(dow_rows_all)
+    dow_peak_avg_period = _dow_peak(dow_rows_period)
+    dow_peak            = max((r["rev"] for r in dow_rows_all),    default=1) or 1
+    dow_peak_period     = max((r["rev"] for r in dow_rows_period), default=1) or 1
+    # Use all-time rows as default
+    dow_rows = dow_rows_all
 
     sales_rows = q("""
         SELECT s.sale_id, substr(s.sale_date,1,10) AS date,
@@ -682,6 +694,8 @@ def reports():
         sales_rows=sales_rows, completed_rows=completed_rows,
         voided_rows=voided_rows, vo_total_rev=fm(vo_total_rev),
         dow_rows=dow_rows, dow_peak=dow_peak, dow_peak_avg=dow_peak_avg,
+        dow_rows_period=dow_rows_period,
+        dow_peak_period=dow_peak_period, dow_peak_avg_period=dow_peak_avg_period,
         cur=cur, fm=fm, fpct=fpct, cloud=cloud_status())
 
 

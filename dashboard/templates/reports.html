@@ -380,12 +380,13 @@
 <div class="card">
   <div class="card-hdr">
     <h2>Sales by Day of Week</h2>
-    <div style="display:flex;gap:6px;align-items:center">
-      <button onclick="dowView('avg',this)" id="dow-btn-avg"
-              class="btn btn-blue btn-sm">📊 Average per Day</button>
-      <button onclick="dowView('total',this)" id="dow-btn-total"
-              class="btn btn-grey btn-sm">∑ Totals</button>
-      <span style="font-size:.78rem;color:var(--muted)">{{ dfrom }} → {{ dto }}</span>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <button onclick="dowScope('all',this)"   id="dow-scope-all"    class="btn btn-blue btn-sm">📅 All Time</button>
+      <button onclick="dowScope('period',this)" id="dow-scope-period" class="btn btn-grey btn-sm">🗓 This Period</button>
+      <span style="font-size:.72rem;color:var(--muted);margin:0 4px">|</span>
+      <button onclick="dowView('avg',this)"   id="dow-btn-avg"   class="btn btn-blue btn-sm">📊 Avg/Day</button>
+      <button onclick="dowView('total',this)" id="dow-btn-total" class="btn btn-grey btn-sm">∑ Totals</button>
+      <span style="font-size:.78rem;color:var(--muted)" id="dow-scope-label">All-time cumulative</span>
     </div>
   </div>
   <div class="card-body">
@@ -424,7 +425,7 @@
     <!-- Bar chart — totals view (hidden by default) -->
     <div id="dow-chart-total" style="display:none">
       <div style="font-size:.78rem;color:var(--muted);margin-bottom:8px">
-        Total revenue accumulated on each weekday across the full period
+        All-time total revenue per weekday
       </div>
       <div style="display:flex;align-items:flex-end;gap:8px;height:180px;
                   padding:0 8px;margin-bottom:20px">
@@ -448,6 +449,36 @@
           </div>
         </div>
         {% endfor %}
+      </div>
+    </div>
+
+    <!-- Period charts (hidden, shown when "This Period" is selected) -->
+    <div id="dow-chart-avg-p" style="display:none">
+      <div style="font-size:.78rem;color:var(--muted);margin-bottom:8px">Avg revenue/day within {{ dfrom }} → {{ dto }}</div>
+      <div style="display:flex;align-items:flex-end;gap:8px;height:180px;padding:0 8px;margin-bottom:20px">
+        {% for d in dow_rows_period %}
+        {% set pct = [(d.avg_rev / dow_peak_avg_period * 100)|int, 2]|max if dow_peak_avg_period else 2 %}
+        {% set is_peak = d.avg_rev == dow_peak_avg_period and d.avg_rev > 0 %}
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
+          <div style="font-size:.68rem;font-weight:700;color:var(--text-soft);text-align:center">{{ fm(d.avg_rev) if d.avg_rev else '' }}</div>
+          <div style="width:100%;height:{{ pct }}%;background:{{ 'var(--blue)' if is_peak else 'color-mix(in srgb,var(--blue) 55%,var(--card))' }};border-radius:5px 5px 0 0;min-height:4px"></div>
+          <div style="font-size:.82rem;font-weight:800;color:{{ 'var(--blue)' if is_peak else 'var(--text)' }}">{{ d.label }}</div>
+          <div style="font-size:.7rem;color:var(--muted)">{{ '%.1f'|format(d.avg_cnt) }}/day</div>
+        </div>{% endfor %}
+      </div>
+    </div>
+    <div id="dow-chart-total-p" style="display:none">
+      <div style="font-size:.78rem;color:var(--muted);margin-bottom:8px">Total revenue within {{ dfrom }} → {{ dto }}</div>
+      <div style="display:flex;align-items:flex-end;gap:8px;height:180px;padding:0 8px;margin-bottom:20px">
+        {% for d in dow_rows_period %}
+        {% set pct = [(d.rev / dow_peak_period * 100)|int, 2]|max if dow_peak_period else 2 %}
+        {% set is_peak = d.rev == dow_peak_period and d.rev > 0 %}
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
+          <div style="font-size:.68rem;font-weight:700;color:var(--text-soft);text-align:center">{{ fm(d.rev) if d.rev else '' }}</div>
+          <div style="width:100%;height:{{ pct }}%;background:{{ 'var(--blue)' if is_peak else 'color-mix(in srgb,var(--blue) 55%,var(--card))' }};border-radius:5px 5px 0 0;min-height:4px"></div>
+          <div style="font-size:.82rem;font-weight:800;color:{{ 'var(--blue)' if is_peak else 'var(--text)' }}">{{ d.label }}</div>
+          <div style="font-size:.7rem;color:var(--muted)">{{ d.cnt }} sales</div>
+        </div>{% endfor %}
       </div>
     </div>
 
@@ -537,9 +568,34 @@
 function dowView(mode, btn) {
   document.getElementById('dow-chart-avg').style.display   = mode==='avg'   ? 'block' : 'none';
   document.getElementById('dow-chart-total').style.display = mode==='total' ? 'block' : 'none';
+  document.getElementById('dow-chart-avg-p').style.display   = 'none';
+  document.getElementById('dow-chart-total-p').style.display = 'none';
+  // Show correct scope
+  var scope = window._dowScope || 'all';
+  if (scope === 'period') {
+    document.getElementById('dow-chart-avg').style.display   = 'none';
+    document.getElementById('dow-chart-total').style.display = 'none';
+    document.getElementById('dow-chart-avg-p').style.display   = mode==='avg'   ? 'block' : 'none';
+    document.getElementById('dow-chart-total-p').style.display = mode==='total' ? 'block' : 'none';
+  }
   document.getElementById('dow-btn-avg').className   = 'btn btn-sm ' + (mode==='avg'   ? 'btn-blue' : 'btn-grey');
   document.getElementById('dow-btn-total').className = 'btn btn-sm ' + (mode==='total' ? 'btn-blue' : 'btn-grey');
+  window._dowMode = mode;
 }
+
+function dowScope(scope, btn) {
+  window._dowScope = scope;
+  var mode = window._dowMode || 'avg';
+  document.getElementById('dow-chart-avg').style.display      = scope==='all'    && mode==='avg'   ? 'block' : 'none';
+  document.getElementById('dow-chart-total').style.display    = scope==='all'    && mode==='total' ? 'block' : 'none';
+  document.getElementById('dow-chart-avg-p').style.display    = scope==='period' && mode==='avg'   ? 'block' : 'none';
+  document.getElementById('dow-chart-total-p').style.display  = scope==='period' && mode==='total' ? 'block' : 'none';
+  document.getElementById('dow-scope-all').className    = 'btn btn-sm ' + (scope==='all'    ? 'btn-blue' : 'btn-grey');
+  document.getElementById('dow-scope-period').className = 'btn btn-sm ' + (scope==='period' ? 'btn-blue' : 'btn-grey');
+  document.getElementById('dow-scope-label').textContent = scope==='all' ? 'All-time cumulative' : '{{ dfrom }} → {{ dto }}';
+}
+window._dowMode  = 'avg';
+window._dowScope = 'all';
 </script>
 
 <div id="tab-low" style="display:none">

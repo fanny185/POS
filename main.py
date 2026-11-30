@@ -3400,6 +3400,61 @@ def build_reports(window):
     )
     detail_tf.pack(fill="both", expand=True, padx=4, pady=(0, 4))
 
+    # ── DOW mini-strip at bottom of Sales tab ─────────────────────────────
+    # Shows all-time best/worst day pattern so cashier always has context
+    dow_strip = tk.Frame(sales_tab, bg=CLR_CARD,
+                         highlightbackground=CLR_BORDER, highlightthickness=1,
+                         height=52)
+    dow_strip.pack(fill="x", padx=4, pady=(0, 2))
+    dow_strip.pack_propagate(False)
+
+    dow_strip_lbl = tk.Label(dow_strip, text="📅 All-time busiest days:",
+                             font=(FONT_FAMILY, 8, "bold"),
+                             bg=CLR_CARD, fg=CLR_MUTED)
+    dow_strip_lbl.pack(side="left", padx=(8, 4))
+
+    _dow_day_vars = []
+    for _d in range(7):
+        _lbl = tk.Label(dow_strip, text="", font=(FONT_FAMILY, 8),
+                        bg=CLR_CARD, fg=CLR_TEXT, padx=4)
+        _lbl.pack(side="left")
+        _dow_day_vars.append(_lbl)
+
+    def _refresh_dow_strip():
+        """Update the DOW mini-strip using all-time data."""
+        try:
+            cursor.execute("""
+                SELECT CAST(strftime('%w', sale_date) AS INTEGER) AS dow,
+                       COUNT(DISTINCT sale_id) AS cnt,
+                       COALESCE(SUM(total_amount), 0) AS rev,
+                       COUNT(DISTINCT substr(sale_date,1,10)) AS days
+                FROM sales WHERE status='completed'
+                GROUP BY dow
+            """)
+            dm = {r[0]: (r[1], r[2], r[3]) for r in cursor.fetchall()}
+            avgs = []
+            for d in range(7):
+                cnt, rev, days = dm.get(d, (0, 0.0, 0))
+                avgs.append(money(rev / (days or 1)) if cnt else 0)
+            best  = max(avgs) if any(a > 0 for a in avgs) else 0
+            worst = min(a for a in avgs if a > 0) if any(a > 0 for a in avgs) else 0
+            dnames = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]
+            for i, lbl in enumerate(_dow_day_vars):
+                avg = avgs[i]
+                if avg == 0:
+                    lbl.config(text=dnames[i], fg=CLR_MUTED, bg=CLR_CARD)
+                elif avg == best:
+                    lbl.config(text=f"🏆{dnames[i]}", fg=CLR_GREEN, bg=CLR_CARD,
+                               font=(FONT_FAMILY, 8, "bold"))
+                elif avg == worst:
+                    lbl.config(text=f"📉{dnames[i]}", fg=CLR_RED, bg=CLR_CARD,
+                               font=(FONT_FAMILY, 8, "bold"))
+                else:
+                    lbl.config(text=dnames[i], fg=CLR_TEXT, bg=CLR_CARD,
+                               font=(FONT_FAMILY, 8))
+        except Exception:
+            pass
+
     # ─────────────────────────────────────────────
     # TAB 2: Trend chart
     # ─────────────────────────────────────────────
@@ -3505,24 +3560,53 @@ def build_reports(window):
                            highlightbackground=CLR_BORDER, highlightthickness=1)
     dow_toolbar.pack(fill="x", side="top")
 
-    dow_info_var  = tk.StringVar(value="Avg revenue per weekday occurrence — hover a bar for details")
-    dow_view_mode = {"v": "avg"}   # "avg" or "total"
+    dow_info_var  = tk.StringVar(value="All-time avg revenue per weekday — hover a bar for details")
+    dow_view_mode = {"v": "avg"}    # "avg" or "total"
+    dow_data_mode = {"v": "all"}    # "all" (all-time) or "period" (selected range)
 
     tk.Label(dow_toolbar, textvariable=dow_info_var,
              font=FONT_BOLD, bg=CLR_CARD, fg=CLR_DARK,
              anchor="w").pack(side="left", padx=10, pady=6)
 
-    # View toggle buttons
     btn_row = tk.Frame(dow_toolbar, bg=CLR_CARD)
     btn_row.pack(side="right", padx=8)
 
     def _set_dow_view(mode):
         dow_view_mode["v"] = mode
-        avg_btn.config(bg=CLR_BLUE   if mode=="avg"   else _THEMES[_current_theme["name"]]["btn_bg"],
-                       fg="white"    if mode=="avg"   else _THEMES[_current_theme["name"]]["btn_fg"])
-        tot_btn.config(bg=CLR_BLUE   if mode=="total" else _THEMES[_current_theme["name"]]["btn_bg"],
-                       fg="white"    if mode=="total" else _THEMES[_current_theme["name"]]["btn_fg"])
+        avg_btn.config(bg=CLR_BLUE if mode=="avg"   else _THEMES[_current_theme["name"]]["btn_bg"],
+                       fg="white"  if mode=="avg"   else _THEMES[_current_theme["name"]]["btn_fg"])
+        tot_btn.config(bg=CLR_BLUE if mode=="total" else _THEMES[_current_theme["name"]]["btn_bg"],
+                       fg="white"  if mode=="total" else _THEMES[_current_theme["name"]]["btn_fg"])
         draw_dow()
+
+    def _set_dow_scope(scope):
+        dow_data_mode["v"] = scope
+        src = dow_scope.get(scope, [])
+        dow_points.clear()
+        dow_points.extend(src)
+        all_scope_btn.config(
+            bg=CLR_BLUE if scope=="all"    else _THEMES[_current_theme["name"]]["btn_bg"],
+            fg="white"  if scope=="all"    else _THEMES[_current_theme["name"]]["btn_fg"])
+        per_scope_btn.config(
+            bg=CLR_BLUE if scope=="period" else _THEMES[_current_theme["name"]]["btn_bg"],
+            fg="white"  if scope=="period" else _THEMES[_current_theme["name"]]["btn_fg"])
+        dow_info_var.set("All-time avg revenue per weekday" if scope=="all"
+                         else "This period avg revenue per weekday")
+        draw_dow()
+
+    all_scope_btn = tk.Button(btn_row, text="📅 All Time", relief="flat", bd=0,
+                              padx=8, pady=4, font=FONT_SMALL, cursor="hand2",
+                              bg=CLR_BLUE, fg="white",
+                              command=lambda: _set_dow_scope("all"))
+    all_scope_btn.pack(side="left", padx=2)
+    per_scope_btn = tk.Button(btn_row, text="🗓 This Period", relief="flat", bd=0,
+                              padx=8, pady=4, font=FONT_SMALL, cursor="hand2",
+                              bg=_THEMES[_current_theme["name"]]["btn_bg"],
+                              fg=_THEMES[_current_theme["name"]]["btn_fg"],
+                              command=lambda: _set_dow_scope("period"))
+    per_scope_btn.pack(side="left", padx=2)
+
+    tk.Frame(btn_row, bg=CLR_BORDER, width=1, height=20).pack(side="left", padx=6)
 
     avg_btn = tk.Button(btn_row, text="📊 Avg/Day", relief="flat", bd=0,
                         padx=8, pady=4, font=FONT_SMALL, cursor="hand2",
@@ -3541,6 +3625,7 @@ def build_reports(window):
 
     DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     dow_points = []   # list of 7 dicts
+    dow_scope  = {"all": [], "period": []}  # cached data for toggle
 
     def draw_dow(event=None):
         c    = dow_canvas
@@ -4435,6 +4520,19 @@ def build_reports(window):
             f"  Low Stock ⚠ ({an})  " if an else "  Low Stock  "))
 
         # Day-of-week data — totals + averages
+        # Use ALL-TIME data so patterns reflect long-term trends, not just the filter window
+        cursor.execute("""
+            SELECT CAST(strftime('%w', sale_date) AS INTEGER) AS dow,
+                   COUNT(DISTINCT sale_id)                   AS cnt,
+                   COALESCE(SUM(total_amount), 0)            AS rev,
+                   COUNT(DISTINCT substr(sale_date,1,10))    AS days
+            FROM sales
+            WHERE status='completed'
+            GROUP BY dow
+        """)
+        dow_all_map = {row[0]: (row[1], row[2], row[3]) for row in cursor.fetchall()}
+
+        # Also compute period-scoped data for the "This Period" toggle
         cursor.execute("""
             SELECT CAST(strftime('%w', sale_date) AS INTEGER) AS dow,
                    COUNT(DISTINCT sale_id)                   AS cnt,
@@ -4444,20 +4542,33 @@ def build_reports(window):
             WHERE sale_date BETWEEN ? AND ? AND status='completed'
             GROUP BY dow
         """, span)
-        dow_map = {row[0]: (row[1], row[2], row[3]) for row in cursor.fetchall()}
+        dow_period_map = {row[0]: (row[1], row[2], row[3]) for row in cursor.fetchall()}
+
+        def _build_dow_points(src_map):
+            pts = []
+            for d in range(7):
+                cnt, rev, days = src_map.get(d, (0, 0.0, 0))
+                days = days or 1
+                pts.append({
+                    "label":   DOW_LABELS[d],
+                    "revenue": money(rev),
+                    "count":   cnt,
+                    "days":    days,
+                    "avg_rev": money(rev / days) if cnt else 0,
+                    "avg_cnt": round(cnt / days, 1) if cnt else 0,
+                })
+            return pts
+
+        dow_points_all    = _build_dow_points(dow_all_map)
+        dow_points_period = _build_dow_points(dow_period_map)
+
+        # Default: show all-time data
         dow_points.clear()
-        for d in range(7):
-            cnt, rev, days = dow_map.get(d, (0, 0.0, 0))
-            days = days or 1
-            dow_points.append({
-                "label":    DOW_LABELS[d],
-                "revenue":  money(rev),
-                "count":    cnt,
-                "days":     days,
-                "avg_rev":  money(rev / days) if cnt else 0,
-                "avg_cnt":  round(cnt / days, 1) if cnt else 0,
-            })
+        dow_points.extend(dow_points_all)
+        dow_scope["all"]    = dow_points_all
+        dow_scope["period"] = dow_points_period
         draw_dow()
+        _refresh_dow_strip()
 
         # Live status
         newest = sig[0]
