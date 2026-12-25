@@ -85,11 +85,30 @@ def _ensure_sync_columns():
             cur.execute(
                 f"ALTER TABLE {table} ADD COLUMN synced INTEGER NOT NULL DEFAULT 0"
             )
+    # New columns added in multi-currency update
+    _add_col = lambda t, c, d: cur.execute(
+        f"ALTER TABLE {t} ADD COLUMN {c} {d}") if c not in [
+        r[1] for r in cur.execute(f"PRAGMA table_info({t})").fetchall()] else None
+    _add_col("products", "pack_selling_price", "REAL")
+    _add_col("sales",    "currency",           "TEXT NOT NULL DEFAULT 'USD'")
+    _add_col("sales",    "exchange_rate",       "REAL NOT NULL DEFAULT 1.0")
+    _add_col("sale_items","sell_mode",          "TEXT NOT NULL DEFAULT 'unit'")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS deleted_products (
             product_id INTEGER PRIMARY KEY,
             deleted_at TEXT NOT NULL,
             synced     INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS breakages (
+            breakage_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id   INTEGER NOT NULL,
+            product_name TEXT NOT NULL,
+            quantity     INTEGER NOT NULL,
+            reason       TEXT,
+            broken_at    TEXT NOT NULL,
+            synced       INTEGER NOT NULL DEFAULT 0
         )
     """)
     conn.commit()
@@ -219,18 +238,20 @@ def _pull(conn):
         cur.execute("""
             INSERT INTO products
                 (product_id, product_name, quantity, selling_price,
-                 ordering_price, units_per_pack, synced)
-            VALUES (?,?,?,?,?,?,1)
+                 ordering_price, units_per_pack, pack_selling_price, synced)
+            VALUES (?,?,?,?,?,?,?,1)
             ON CONFLICT(product_id) DO UPDATE SET
-                product_name   = excluded.product_name,
-                quantity       = excluded.quantity,
-                selling_price  = excluded.selling_price,
-                ordering_price = excluded.ordering_price,
-                units_per_pack = excluded.units_per_pack,
-                synced         = 1
+                product_name       = excluded.product_name,
+                quantity           = excluded.quantity,
+                selling_price      = excluded.selling_price,
+                ordering_price     = excluded.ordering_price,
+                units_per_pack     = excluded.units_per_pack,
+                pack_selling_price = excluded.pack_selling_price,
+                synced             = 1
         """, (pid, p["product_name"], p["quantity"],
               p["selling_price"], p.get("ordering_price"),
-              p.get("units_per_pack", 1)))
+              p.get("units_per_pack", 1),
+              p.get("pack_selling_price")))
 
     cur.execute("SELECT product_id FROM products")
     local_ids = {r["product_id"] for r in cur.fetchall()}
@@ -253,8 +274,9 @@ def _pull(conn):
         cur.execute("""
             INSERT INTO sales
                 (sale_id, sale_date, total_amount, amount_received,
-                 change_given, status, voided_at, void_reason, synced)
-            VALUES (?,?,?,?,?,?,?,?,1)
+                 change_given, status, voided_at, void_reason,
+                 currency, exchange_rate, synced)
+            VALUES (?,?,?,?,?,?,?,?,?,?,1)
             ON CONFLICT(sale_id) DO UPDATE SET
                 sale_date       = excluded.sale_date,
                 total_amount    = excluded.total_amount,
@@ -263,11 +285,14 @@ def _pull(conn):
                 status          = excluded.status,
                 voided_at       = excluded.voided_at,
                 void_reason     = excluded.void_reason,
+                currency        = excluded.currency,
+                exchange_rate   = excluded.exchange_rate,
                 synced          = 1
         """, (sid, s["sale_date"], s["total_amount"],
               s.get("amount_received", 0), s.get("change_given", 0),
               s.get("status", "completed"),
-              s.get("voided_at"), s.get("void_reason")))
+              s.get("voided_at"), s.get("void_reason"),
+              s.get("currency", "USD"), s.get("exchange_rate", 1.0)))
 
     conn.commit()
 
@@ -313,7 +338,7 @@ def _push(conn):
     # ---- products ----
     cur.execute("""
         SELECT product_id, product_name, quantity, selling_price,
-               ordering_price, units_per_pack
+               ordering_price, units_per_pack, pack_selling_price
         FROM products WHERE synced = 0
     """)
     products = [dict(r) for r in cur.fetchall()]
@@ -330,7 +355,8 @@ def _push(conn):
     # ---- sales ----
     cur.execute("""
         SELECT sale_id, sale_date, total_amount, amount_received,
-               change_given, status, voided_at, void_reason
+               change_given, status, voided_at, void_reason,
+               currency, exchange_rate
         FROM sales WHERE synced = 0
     """)
     sales = [dict(r) for r in cur.fetchall()]
@@ -348,7 +374,7 @@ def _push(conn):
     cur.execute("""
         SELECT sale_item_id, sale_id, product_id,
                product_name, quantity, unit_price,
-               line_total, unit_cost
+               line_total, unit_cost, sell_mode
         FROM sale_items WHERE synced = 0
     """)
     items = [dict(r) for r in cur.fetchall()]

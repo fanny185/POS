@@ -183,9 +183,27 @@ add_column_if_missing("sales", "change_given",    "REAL NOT NULL DEFAULT 0")
 add_column_if_missing("sales", "status",          "TEXT NOT NULL DEFAULT 'completed'")
 add_column_if_missing("sales", "voided_at",       "TEXT")
 add_column_if_missing("sales", "void_reason",     "TEXT")
-add_column_if_missing("products", "ordering_price",  "REAL")
-add_column_if_missing("products", "units_per_pack",  "INTEGER NOT NULL DEFAULT 1")
-add_column_if_missing("sale_items", "unit_cost",     "REAL")
+add_column_if_missing("sales", "currency",        "TEXT NOT NULL DEFAULT 'USD'")
+add_column_if_missing("sales", "exchange_rate",   "REAL NOT NULL DEFAULT 1.0")
+add_column_if_missing("products", "ordering_price",     "REAL")
+add_column_if_missing("products", "units_per_pack",     "INTEGER NOT NULL DEFAULT 1")
+add_column_if_missing("products", "pack_selling_price", "REAL")
+add_column_if_missing("sale_items", "unit_cost",   "REAL")
+add_column_if_missing("sale_items", "sell_mode",   "TEXT NOT NULL DEFAULT 'unit'")
+
+# ── Breakages table ───────────────────────────────────────────────────────────
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS breakages (
+        breakage_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id    INTEGER NOT NULL,
+        product_name  TEXT NOT NULL,
+        quantity      INTEGER NOT NULL,
+        reason        TEXT,
+        broken_at     TEXT NOT NULL,
+        synced        INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (product_id) REFERENCES products(product_id)
+    )
+""")
 
 # ── Settings table ────────────────────────────────────────────────────────────
 cursor.execute("""
@@ -196,6 +214,15 @@ cursor.execute("""
 """)
 cursor.execute(
     "INSERT OR IGNORE INTO settings (key,value) VALUES ('low_stock_threshold','5')"
+)
+cursor.execute(
+    "INSERT OR IGNORE INTO settings (key,value) VALUES ('base_currency','USD')"
+)
+cursor.execute(
+    "INSERT OR IGNORE INTO settings (key,value) VALUES ('rate_ZWG','36.0')"
+)
+cursor.execute(
+    "INSERT OR IGNORE INTO settings (key,value) VALUES ('rate_ZAR','18.0')"
 )
 # Default login credentials stored as SHA-256 hash (username=admin, password=admin1234)
 import hashlib as _hashlib
@@ -285,6 +312,36 @@ def fmt_money(value):
 
 def money_or_dash(value):
     return "—" if value is None else fmt_money(value)
+
+
+# ── Currency helpers ──────────────────────────────────────────────────────────
+CURRENCIES = ["USD", "ZWG", "ZAR"]
+CURRENCY_SYMBOLS = {"USD": "USD", "ZWG": "ZWG", "ZAR": "R"}
+
+def get_exchange_rates():
+    """Return dict of currency → rate relative to USD base."""
+    return {
+        "USD": 1.0,
+        "ZWG": float(get_setting("rate_ZWG", "36.0")),
+        "ZAR": float(get_setting("rate_ZAR", "18.0")),
+    }
+
+def convert_to_usd(amount, currency):
+    """Convert an amount in `currency` to USD using stored rates."""
+    rates = get_exchange_rates()
+    rate  = rates.get(currency, 1.0)
+    return money(amount / rate) if rate else amount
+
+def convert_from_usd(amount, currency):
+    """Convert a USD amount to `currency`."""
+    rates = get_exchange_rates()
+    rate  = rates.get(currency, 1.0)
+    return money(amount * rate)
+
+def fmt_currency(value, currency="USD"):
+    """Format a value with its currency symbol."""
+    sym = CURRENCY_SYMBOLS.get(currency, currency)
+    return f"{sym} {float(value):,.2f}"
 
 
 def nice_ceiling(value):
@@ -1053,6 +1110,30 @@ def open_settings(parent=None):
     tk.Label(frame, text="units", font=FONT_NORMAL,
              bg=CLR_BG, fg=CLR_MUTED).grid(row=0, column=2, sticky="w")
 
+    # Base currency
+    tk.Label(frame, text="Base currency (prices stored in)",
+             font=FONT_NORMAL, bg=CLR_BG, fg=CLR_TEXT).grid(
+        row=1, column=0, sticky="w", pady=6)
+    base_cur_var = tk.StringVar(value=get_setting("base_currency","USD"))
+    ttk.Combobox(frame, textvariable=base_cur_var,
+                 values=CURRENCIES, state="readonly", width=8).grid(
+        row=1, column=1, padx=12, sticky="w")
+
+    # Exchange rates
+    tk.Label(frame, text="1 USD = ? ZWG",
+             font=FONT_NORMAL, bg=CLR_BG, fg=CLR_TEXT).grid(
+        row=2, column=0, sticky="w", pady=6)
+    zwg_var = tk.StringVar(value=get_setting("rate_ZWG","36.0"))
+    ttk.Entry(frame, textvariable=zwg_var, width=12).grid(
+        row=2, column=1, padx=12, sticky="w")
+
+    tk.Label(frame, text="1 USD = ? ZAR (Rand)",
+             font=FONT_NORMAL, bg=CLR_BG, fg=CLR_TEXT).grid(
+        row=3, column=0, sticky="w", pady=6)
+    zar_var = tk.StringVar(value=get_setting("rate_ZAR","18.0"))
+    ttk.Entry(frame, textvariable=zar_var, width=12).grid(
+        row=3, column=1, padx=12, sticky="w")
+
     err_var = tk.StringVar()
     tk.Label(win, textvariable=err_var, font=FONT_SMALL,
              fg=CLR_RED, bg=CLR_BG).pack(anchor="w", padx=24)
@@ -1141,6 +1222,19 @@ def open_settings(parent=None):
         LOW_STOCK_LEVEL = v
         save_setting("low_stock_threshold", v)
         notify_products_changed()
+
+        # Save currency settings
+        save_setting("base_currency", base_cur_var.get())
+        try:
+            save_setting("rate_ZWG", str(round(float(zwg_var.get()), 4)))
+        except ValueError:
+            err_var.set("ZWG rate must be a valid number.")
+            return
+        try:
+            save_setting("rate_ZAR", str(round(float(zar_var.get()), 4)))
+        except ValueError:
+            err_var.set("ZAR rate must be a valid number.")
+            return
 
         # Save credentials
         save_setting("app_username", new_uname)
@@ -1386,7 +1480,9 @@ register_module("home", home_page)
 
 # -------------------- RECEIPTS --------------------
 def build_receipt_text(sale_id, sale_date, items, total,
-                       amount_received, change_given, void_note=None):
+                       amount_received, change_given,
+                       void_note=None, currency="USD"):
+    sym  = CURRENCY_SYMBOLS.get(currency, currency)
     line = "=" * RECEIPT_WIDTH
     dash = "-" * RECEIPT_WIDTH
 
@@ -1403,6 +1499,7 @@ def build_receipt_text(sale_id, sale_date, items, total,
         f"{line}\n"
         f"Receipt Number: {sale_id}\n"
         f"Date: {sale_date}\n"
+        f"Currency: {currency}\n"
         f"{void_banner}"
         f"{dash}\n"
         f"Product              Qty   Price       Total\n"
@@ -1419,9 +1516,9 @@ def build_receipt_text(sale_id, sale_date, items, total,
 
     receipt += (
         f"{dash}\n"
-        f"TOTAL:                              {total:>10.2f}\n"
-        f"AMOUNT RECEIVED:                    {amount_received:>10.2f}\n"
-        f"CHANGE:                             {change_given:>10.2f}\n"
+        f"TOTAL ({sym}):                       {total:>10.2f}\n"
+        f"RECEIVED ({sym}):                    {amount_received:>10.2f}\n"
+        f"CHANGE ({sym}):                      {change_given:>10.2f}\n"
         f"{dash}\n"
         f"{'THANK YOU FOR SHOPPING!'.center(RECEIPT_WIDTH)}\n"
         f"{'PLEASE COME AGAIN'.center(RECEIPT_WIDTH)}\n"
@@ -1446,10 +1543,11 @@ def print_text(text, parent):
 
 
 def show_receipt(sale_id, sale_date, items, total,
-                 amount_received, change_given, void_note=None):
+                 amount_received, change_given,
+                 void_note=None, currency="USD"):
     receipt = build_receipt_text(
         sale_id, sale_date, items, total, amount_received, change_given,
-        void_note
+        void_note, currency
     )
 
     window = tk.Toplevel(root)
@@ -1815,14 +1913,20 @@ def open_product_form(parent, product=None):
               "What you pay your supplier for one pack")
     add_field(3, "Selling Price per Single Unit *", price_var,
               "What the customer pays for one item")
-    add_field(4, "Quantity in Stock (single units) *", quantity_var,
+
+    # Pack selling price (optional — for selling whole packs at a different price)
+    pack_price_var = tk.StringVar()
+    add_field(4, "Pack Selling Price (optional)", pack_price_var,
+              "Price when selling a whole pack — leave blank if same as unit × pack size")
+
+    add_field(5, "Quantity in Stock (single units) *", quantity_var,
               "Example: 2 packs of 12 = enter 24")
 
     # Profit preview card
     preview_var = tk.StringVar()
     preview_card = tk.Frame(body, bg="#f0fdf4", bd=1,
                             relief="solid", padx=12, pady=8)
-    preview_card.grid(row=11, column=0, columnspan=2,
+    preview_card.grid(row=13, column=0, columnspan=2,
                       sticky="ew", pady=14)
     preview_label = tk.Label(
         preview_card,
@@ -1856,12 +1960,25 @@ def open_product_form(parent, product=None):
         unit_cost   = cost / units
         unit_profit = price - unit_cost
         margin      = f"{unit_profit / price * 100:.1f}%" if price > 0 else "—"
-        pack_profit = price * units - cost
+
+        # Pack price — use custom if set, else derive from unit price
+        pp_txt = pack_price_var.get().strip()
+        if pp_txt:
+            try:
+                pack_price  = float(pp_txt)
+                pack_profit = pack_price - cost
+                pack_margin = f"{pack_profit / pack_price * 100:.1f}%" if pack_price else "—"
+                pack_line   = f"Pack sell:   {pack_price:.2f}  (profit {pack_profit:.2f}, {pack_margin})"
+            except ValueError:
+                pack_line = "Pack price: invalid"
+        else:
+            pack_profit = price * units - cost
+            pack_line   = f"Pack profit (derived): {pack_profit:.2f}"
 
         preview_var.set(
             f"Cost per unit:      {fmt_unit(unit_cost)}\n"
             f"Profit per unit:    {fmt_unit(unit_profit)}  ({margin} margin)\n"
-            f"Profit per pack:    {pack_profit:.2f}"
+            f"{pack_line}"
         )
         is_loss = unit_profit < 0
         bg  = "#fff1f2" if is_loss else "#f0fdf4"
@@ -1869,16 +1986,19 @@ def open_product_form(parent, product=None):
         preview_card.config(bg=bg)
         preview_label.config(fg=clr, bg=bg)
 
-    for variable in (units_var, cost_var, price_var):
+    for variable in (units_var, cost_var, price_var, pack_price_var):
         variable.trace_add("write", update_preview)
 
     if editing:
-        _, old_name, old_quantity, old_price, old_cost, old_units = product
+        _, old_name, old_quantity, old_price, old_cost, old_units = product[:6]
+        old_pack_price = product[6] if len(product) > 6 else None
         name_var.set(old_name)
         quantity_var.set(str(old_quantity))
         price_var.set(f"{old_price:.2f}")
         units_var.set(str(old_units or 1))
         cost_var.set("" if old_cost is None else f"{old_cost:.2f}")
+        if old_pack_price is not None:
+            pack_price_var.set(f"{old_pack_price:.2f}")
 
     update_preview()
     name_entry.focus_set()
@@ -1933,20 +2053,35 @@ def open_product_form(parent, product=None):
         ):
             return
 
+        # Optional pack selling price
+        pack_price = None
+        if pack_price_var.get().strip():
+            try:
+                pack_price = money(parse_number(pack_price_var.get().strip()))
+            except ValueError:
+                messagebox.showerror("Invalid Pack Price",
+                    "Pack selling price must be a valid non-negative number.",
+                    parent=form)
+                return
+
         if editing:
             cursor.execute("""
                 UPDATE products
                 SET product_name=?, quantity=?, selling_price=?,
-                    ordering_price=?, units_per_pack=?, synced=0
+                    ordering_price=?, units_per_pack=?,
+                    pack_selling_price=?, synced=0
                 WHERE product_id=?
-            """, (name, quantity, price, cost, units, product_id))
+            """, (name, quantity, price, cost, units,
+                  pack_price if pack_price_var.get().strip() else None,
+                  product_id))
         else:
             cursor.execute("""
                 INSERT INTO products
                     (product_name, quantity, selling_price,
-                     ordering_price, units_per_pack, synced)
-                VALUES (?, ?, ?, ?, ?, 0)
-            """, (name, quantity, price, cost, units))
+                     ordering_price, units_per_pack, pack_selling_price, synced)
+                VALUES (?, ?, ?, ?, ?, ?, 0)
+            """, (name, quantity, price, cost, units,
+                  pack_price if pack_price_var.get().strip() else None))
 
         connection.commit()
         form.destroy()
@@ -2425,6 +2560,92 @@ def build_inventory(window):
             return
         go_to("pos", product_id=product[0])
 
+    def record_breakage():
+        """Deduct stock due to damage, spillage or spoilage."""
+        product = get_selected()
+        if not product:
+            return
+        pid, name, qty = product[0], product[1], product[2]
+        if qty <= 0:
+            messagebox.showinfo("No Stock",
+                f"'{name}' has no stock to write off.", parent=window)
+            return
+
+        bw = tk.Toplevel(window)
+        bw.title(f"Record Breakage — {name}")
+        bw.geometry("400x300")
+        bw.resizable(False, False)
+        bw.transient(window.winfo_toplevel())
+        bw.grab_set()
+
+        hdr = tk.Frame(bw, bg=CLR_RED, pady=10)
+        hdr.pack(fill="x")
+        tk.Label(hdr, text="RECORD BREAKAGE / WRITE-OFF",
+                 font=FONT_BOLD, bg=CLR_RED, fg="white").pack()
+
+        body = ttk.Frame(bw)
+        body.pack(fill="both", expand=True, padx=24, pady=12)
+
+        ttk.Label(body, text=f"Product: {name}", font=FONT_BOLD).pack(anchor="w")
+        ttk.Label(body, text=f"Current stock: {qty} units",
+                  font=FONT_NORMAL, foreground=CLR_MUTED).pack(anchor="w", pady=(2,10))
+
+        ttk.Label(body, text="Units damaged / lost *", font=FONT_BOLD).pack(anchor="w")
+        qty_var = tk.StringVar()
+        ttk.Entry(body, textvariable=qty_var, width=12,
+                  font=FONT_NORMAL).pack(anchor="w", pady=(2,8))
+
+        ttk.Label(body, text="Reason *", font=FONT_BOLD).pack(anchor="w")
+        reason_var = tk.StringVar()
+        ttk.Entry(body, textvariable=reason_var, width=36,
+                  font=FONT_NORMAL).pack(anchor="w", pady=(2,8))
+
+        err_var = tk.StringVar()
+        tk.Label(body, textvariable=err_var, font=FONT_SMALL,
+                 fg=CLR_RED, bg=CLR_BG).pack(anchor="w")
+
+        def save_breakage():
+            reason = reason_var.get().strip()
+            if not reason:
+                err_var.set("Reason is required.")
+                return
+            try:
+                broken = int(qty_var.get().strip())
+                if broken < 1:
+                    raise ValueError
+            except ValueError:
+                err_var.set("Enter a whole number ≥ 1.")
+                return
+            if broken > qty:
+                err_var.set(f"Cannot write off more than current stock ({qty}).")
+                return
+            broken_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cursor.execute("""
+                INSERT INTO breakages
+                    (product_id, product_name, quantity, reason, broken_at, synced)
+                VALUES (?, ?, ?, ?, ?, 0)
+            """, (pid, name, broken, reason, broken_at))
+            cursor.execute(
+                "UPDATE products SET quantity=quantity-?, synced=0 WHERE product_id=?",
+                (broken, pid)
+            )
+            connection.commit()
+            bw.destroy()
+            notify_products_changed()
+            if _SYNC_AVAILABLE:
+                _sync.push_now()
+            messagebox.showinfo("Breakage Recorded",
+                f"✓ {broken} unit(s) of '{name}' written off.\n"
+                f"Reason: {reason}", parent=window)
+
+        btn_row = ttk.Frame(bw)
+        btn_row.pack(pady=8)
+        ttk.Button(btn_row, text="Record Write-off",
+                   style="Danger.TButton",
+                   command=save_breakage).pack(side="left", padx=8)
+        ttk.Button(btn_row, text="Cancel",
+                   command=bw.destroy).pack(side="left", padx=8)
+
     def focus_product(pid, action=None):
         search_var.set("")
         refresh()
@@ -2446,9 +2667,10 @@ def build_inventory(window):
         row2.pack(fill="x", padx=6, pady=(0, 6))
         btn_rows = [
             [   # top row — most-used actions
-                ("➕  Add New Product", "Accent.TButton",  lambda: open_product_form(window)),
-                ("✏  Edit Selected",   "TButton",          edit_product),
+                ("➕  Add New Product",  "Accent.TButton",  lambda: open_product_form(window)),
+                ("✏  Edit Selected",    "TButton",          edit_product),
                 ("📦  Restock Selected","TButton",          restock_product),
+                ("🔴  Breakage",        "Danger.TButton",   record_breakage),
             ],
             [   # bottom row
                 ("🗑  Delete Selected", "Danger.TButton",  delete_product),
@@ -2465,6 +2687,7 @@ def build_inventory(window):
             ("➕  Add New Product",  "Accent.TButton",  lambda: open_product_form(window)),
             ("✏  Edit Selected",    "TButton",          edit_product),
             ("📦  Restock Selected","TButton",          restock_product),
+            ("🔴  Breakage",        "Danger.TButton",   record_breakage),
             ("🗑  Delete Selected", "Danger.TButton",   delete_product),
             ("💳  Sell (POS)",      "Success.TButton",  sell_selected),
             ("📄  Export to CSV",   "TButton",          export_inventory),
@@ -2547,6 +2770,24 @@ def build_point_of_sale(pos_window):
     quantity_entry.insert(0, "1")
     quantity_entry.grid(row=1, column=3, padx=4, pady=(0, 8))
 
+    # Sell mode (unit vs pack) and currency selector
+    sell_mode_var = tk.StringVar(value="unit")
+    tk.Label(top_frame, text="Mode:", font=FONT_SMALL,
+             bg=CLR_BG, fg=CLR_MUTED).grid(
+        row=1, column=5, padx=(8,2), pady=(0,8))
+    mode_combo = ttk.Combobox(top_frame, textvariable=sell_mode_var,
+                              values=["unit","pack"], state="readonly", width=6)
+    mode_combo.grid(row=1, column=6, padx=4, pady=(0,8))
+
+    # Currency selector
+    sale_currency_var = tk.StringVar(value=get_setting("base_currency","USD"))
+    tk.Label(top_frame, text="Currency:", font=FONT_SMALL,
+             bg=CLR_BG, fg=CLR_MUTED).grid(
+        row=1, column=7, padx=(8,2), pady=(0,8))
+    cur_combo = ttk.Combobox(top_frame, textvariable=sale_currency_var,
+                             values=CURRENCIES, state="readonly", width=5)
+    cur_combo.grid(row=1, column=8, padx=4, pady=(0,8))
+
     ttk.Button(
         top_frame, text="➕  Add to Cart", style="Accent.TButton",
         command=lambda: add_to_cart()
@@ -2559,10 +2800,10 @@ def build_point_of_sale(pos_window):
              anchor="w").pack(side="top", fill="x", padx=18)
 
     # ── Cart table — expands to fill remaining space ──────────────────────
-    cart_columns = ("Product ID", "Product", "Qty", "Unit Price", "Line Total")
+    cart_columns = ("Product ID", "Product", "Mode", "Qty", "Unit Price", "Line Total")
     cart_frame, cart_table = make_table(
         pos_window, cart_columns,
-        (80, 330, 80, 120, 130),
+        (70, 280, 60, 70, 110, 130),
         numeric=("Product ID", "Qty", "Unit Price", "Line Total")
     )
     cart_frame.pack(fill="both", expand=True,
@@ -2624,13 +2865,18 @@ def build_point_of_sale(pos_window):
     product_data = {}
 
     def cart_total():
+        """Total in USD (base currency)."""
         return money(sum(
             money(item["qty"] * item["price"]) for item in cart.values()
         ))
 
     def label_for(row):
-        return (f"{row[0]} | {row[1]} | "
-                f"Stock: {row[2]} | Price: {row[3]:.2f}")
+        pid, name, stock, price, upp, psp = row[0], row[1], row[2], row[3], row[4] or 1, row[5]
+        pack_info = ""
+        if upp > 1:
+            pack_info = f" | Pack({upp}): {psp:.2f}" if psp else f" | Pack({upp})"
+        return (f"{pid} | {name} | "
+                f"Stock: {stock} | Unit: {price:.2f}{pack_info}")
 
     def apply_filter(*_):
         term = search_var.get().strip().lower()
@@ -2657,21 +2903,29 @@ def build_point_of_sale(pos_window):
 
     def redraw_cart():
         clear_table(cart_table)
+        cur = sale_currency_var.get()
+        rate = get_exchange_rates().get(cur, 1.0)
         for pid, item in cart.items():
+            display_price = money(item["price"] * rate)
+            display_total = money(item["qty"] * item["price"] * rate)
             cart_table.insert(
                 "", "end",
                 values=(
-                    pid, item["name"], item["qty"],
-                    f'{item["price"]:.2f}',
-                    f'{money(item["qty"] * item["price"]):.2f}'
+                    pid, item["name"],
+                    "Pack" if item.get("mode") == "pack" else "Unit",
+                    item["qty"],
+                    fmt_currency(display_price, cur),
+                    fmt_currency(display_total, cur),
                 )
             )
         lines = len(cart)
         units = sum(item["qty"] for item in cart.values())
+        total_usd = cart_total()
+        total_display = money(total_usd * rate)
         if cart:
             total_var.set(
                 f"  {lines} line(s)   {units} unit(s)   "
-                f"Total:  {cart_total():,.2f}"
+                f"Total:  {fmt_currency(total_display, cur)}"
             )
         else:
             total_var.set("  Cart is empty")
@@ -2679,7 +2933,8 @@ def build_point_of_sale(pos_window):
 
     def load_products(*_):
         cursor.execute("""
-            SELECT product_id, product_name, quantity, selling_price
+            SELECT product_id, product_name, quantity, selling_price,
+                   units_per_pack, pack_selling_price
             FROM products WHERE quantity > 0
             ORDER BY product_name COLLATE NOCASE
         """)
@@ -2714,11 +2969,22 @@ def build_point_of_sale(pos_window):
                                  parent=pos_window)
             return
 
-        pid, name, _, price = product_data[selected]
-        stock           = get_stock(pid)
+        row   = product_data[selected]
+        pid   = row[0]; name = row[1]; stock = row[2]
+        price = row[3]; upp  = row[4] or 1; psp = row[5]
+        mode  = sell_mode_var.get()
+
+        # Determine price and actual units to deduct
+        if mode == "pack" and upp > 1:
+            unit_price    = psp if psp else money(price * upp)
+            units_to_deduct = qty * upp
+        else:
+            unit_price    = price
+            units_to_deduct = qty
+
         already_in_cart = cart.get(pid, {}).get("qty", 0)
 
-        if qty + already_in_cart > stock:
+        if units_to_deduct + already_in_cart > stock:
             if messagebox.askyesno(
                 "Insufficient Stock",
                 f"Only {stock} units available "
@@ -2730,9 +2996,11 @@ def build_point_of_sale(pos_window):
             return
 
         if pid in cart:
-            cart[pid]["qty"] += qty
+            cart[pid]["qty"] += units_to_deduct
         else:
-            cart[pid] = {"name": name, "qty": qty, "price": price}
+            cart[pid] = {"name": name, "qty": units_to_deduct,
+                         "price": price, "unit_price": unit_price,
+                         "mode": mode, "upp": upp}
 
         redraw_cart()
 
@@ -2741,7 +3009,7 @@ def build_point_of_sale(pos_window):
             flash_var.set(
                 f"⚠  Only {remaining} of '{name}' will remain after this sale.")
         else:
-            flash_var.set(f"✓  Added {qty} × {name}")
+            flash_var.set(f"✓  Added {qty} {'pack(s)' if mode=='pack' else 'unit(s)'} of {name}")
 
         quantity_entry.delete(0, "end")
         quantity_entry.insert(0, "1")
@@ -2822,17 +3090,19 @@ def build_point_of_sale(pos_window):
                                  parent=pos_window)
             return
 
-        total = cart_total()
+        total_usd = cart_total()
+        cur       = sale_currency_var.get()
+        rate      = get_exchange_rates().get(cur, 1.0)
+        total_disp = money(total_usd * rate)   # displayed in chosen currency
 
         pw = tk.Toplevel(pos_window)
         pw.title("Customer Payment")
-        pw.geometry("480x560")
+        pw.geometry("480x580")
         pw.resizable(False, False)
         pw.transient(pos_window.winfo_toplevel())
         pw.grab_set()
 
         # Header
-        tk.Frame(pw, bg=CLR_GREEN).pack(fill="x")
         hdr = tk.Frame(pw, bg=CLR_GREEN)
         hdr.pack(fill="x")
         tk.Label(hdr, text="CUSTOMER PAYMENT",
@@ -2840,34 +3110,37 @@ def build_point_of_sale(pos_window):
                  bg=CLR_GREEN, fg="white").pack(pady=12)
 
         # Amount due card
-        due_card = tk.Frame(pw, bg="#f0fdf4",
+        due_card = tk.Frame(pw, bg=CLR_CARD,
                             highlightbackground="#bbf7d0",
                             highlightthickness=2)
         due_card.pack(fill="x", padx=24, pady=12)
-        tk.Label(due_card, text="AMOUNT DUE",
+        tk.Label(due_card, text=f"AMOUNT DUE  ({cur})",
                  font=(FONT_FAMILY, 9, "bold"),
-                 fg=CLR_MUTED, bg="#f0fdf4").pack(pady=(10, 0))
-        tk.Label(due_card, text=f"{total:,.2f}",
-                 font=(FONT_FAMILY, 34, "bold"),
-                 fg=CLR_GREEN, bg="#f0fdf4").pack(pady=(0, 10))
+                 fg=CLR_MUTED, bg=CLR_CARD).pack(pady=(10, 0))
+        tk.Label(due_card, text=fmt_currency(total_disp, cur),
+                 font=(FONT_FAMILY, 28, "bold"),
+                 fg=CLR_GREEN, bg=CLR_CARD).pack(pady=(0, 4))
+        if cur != "USD":
+            tk.Label(due_card, text=f"= USD {total_usd:,.2f}  (rate: 1 USD = {rate:.2f} {cur})",
+                     font=(FONT_FAMILY, 9), fg=CLR_MUTED, bg=CLR_CARD).pack(pady=(0, 8))
 
         body = ttk.Frame(pw)
         body.pack(fill="x", padx=24)
 
-        ttk.Label(body, text="Amount received from customer:",
+        ttk.Label(body, text=f"Amount received ({cur}):",
                   font=FONT_BOLD).pack(anchor="w", pady=(4, 2))
         amount_entry = ttk.Entry(body, width=28,
                                  font=(FONT_FAMILY, 15))
         amount_entry.pack(anchor="w", pady=(0, 4))
         amount_entry.focus_set()
 
-        # Quick cash buttons
+        # Quick cash buttons (in selected currency)
         notes = sorted({
             float(n) for n in (5, 10, 20, 50, 100, 200, 500, 1000)
-            if n >= total
+            if n >= total_disp
         })[:6]
         if notes:
-            ttk.Label(body, text="Quick cash:",
+            ttk.Label(body, text=f"Quick cash ({cur}):",
                       font=FONT_SMALL,
                       foreground=CLR_MUTED).pack(anchor="w", pady=(4, 2))
             note_row = ttk.Frame(body)
@@ -2878,7 +3151,6 @@ def build_point_of_sale(pos_window):
                     command=lambda n=note: quick_cash(n)
                 ).pack(side="left", padx=2)
 
-        # Change display
         change_var   = tk.StringVar(value="Change:  —")
         change_label = tk.Label(
             pw, textvariable=change_var,
@@ -2889,41 +3161,45 @@ def build_point_of_sale(pos_window):
 
         def get_payment():
             try:
-                received = money(parse_number(amount_entry.get().strip()))
+                received_disp = money(parse_number(amount_entry.get().strip()))
             except ValueError:
                 messagebox.showerror("Invalid Amount",
                                      "Enter a valid amount.",
                                      parent=pw)
                 return None
-            if received < total:
+            if received_disp < total_disp:
                 messagebox.showerror("Insufficient Payment",
-                                     "Amount received is less than the total.",
+                                     f"Amount received is less than {fmt_currency(total_disp, cur)}.",
                                      parent=pw)
                 return None
-            return received, money(received - total)
+            change_disp   = money(received_disp - total_disp)
+            # Convert back to USD for storage
+            received_usd  = money(received_disp / rate)
+            change_usd    = money(change_disp   / rate)
+            return received_usd, change_usd, received_disp, change_disp
 
         def calculate_change(event=None):
             p = get_payment()
             if p is not None:
-                change_var.set(f"Change:  {p[1]:,.2f}")
-                change_label.config(fg=CLR_GREEN if p[1] >= 0 else CLR_RED)
+                change_var.set(f"Change:  {fmt_currency(p[3], cur)}")
+                change_label.config(fg=CLR_GREEN if p[3] >= 0 else CLR_RED)
 
         def exact_amount():
             amount_entry.delete(0, "end")
-            amount_entry.insert(0, f"{total:.2f}")
+            amount_entry.insert(0, f"{total_disp:.2f}")
             calculate_change()
 
         def complete_sale():
             p = get_payment()
             if p is None:
                 return
-            amount_received, change_given = p
+            amount_received_usd, change_given_usd, recv_d, chg_d = p
 
             if not messagebox.askyesno(
                 "Confirm Sale",
-                f"Total:     {total:.2f}\n"
-                f"Received:  {amount_received:.2f}\n"
-                f"Change:    {change_given:.2f}\n\n"
+                f"Total ({cur}):   {fmt_currency(total_disp, cur)}\n"
+                f"Received ({cur}): {fmt_currency(recv_d, cur)}\n"
+                f"Change ({cur}):   {fmt_currency(chg_d, cur)}\n\n"
                 "Complete this sale?",
                 parent=pw
             ):
@@ -2947,17 +3223,16 @@ def build_point_of_sale(pos_window):
 
                 cursor.execute("""
                     INSERT INTO sales
-                        (sale_date, total_amount,
-                         amount_received, change_given)
-                    VALUES (?, ?, ?, ?)
-                """, (sale_date, total, amount_received, change_given))
+                        (sale_date, total_amount, amount_received,
+                         change_given, currency, exchange_rate)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (sale_date, total_usd, amount_received_usd,
+                      change_given_usd, cur, rate))
 
                 sale_id = cursor.lastrowid
 
                 for pid, item in cart.items():
                     line_total = money(item["qty"] * item["price"])
-                    # Use quantity >= ? in the WHERE clause so the update
-                    # fails (rowcount=0) if stock was concurrently depleted
                     cursor.execute("""
                         UPDATE products SET quantity = quantity - ?,
                                            synced = 0
@@ -2970,10 +3245,12 @@ def build_point_of_sale(pos_window):
                     cursor.execute("""
                         INSERT INTO sale_items
                             (sale_id, product_id, product_name,
-                             quantity, unit_price, line_total, unit_cost, synced)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+                             quantity, unit_price, line_total,
+                             unit_cost, sell_mode, synced)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
                     """, (sale_id, pid, item["name"], item["qty"],
-                          item["price"], line_total, costs[pid]))
+                          item["price"], line_total, costs[pid],
+                          item.get("mode", "unit")))
                     receipt_items.append(
                         (item["name"], item["qty"],
                          item["price"], line_total)
@@ -2993,7 +3270,7 @@ def build_point_of_sale(pos_window):
             redraw_cart()
             notify_products_changed()
             show_receipt(sale_id, sale_date, receipt_items,
-                         total, amount_received, change_given)
+                         total_disp, recv_d, chg_d, currency=cur)
 
         def quick_cash(amount):
             amount_entry.delete(0, "end")
