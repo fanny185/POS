@@ -94,6 +94,7 @@ def _ensure_schema():
             ordering_price REAL,
             units_per_pack INTEGER NOT NULL DEFAULT 1,
             pack_selling_price REAL,
+            currency      TEXT NOT NULL DEFAULT 'USD',
             synced        INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS sales (
@@ -188,6 +189,7 @@ def _push_product_to_supabase(prod_row):
                 "ordering_price":      prod_row.get("ordering_price"),
                 "units_per_pack":      prod_row.get("units_per_pack", 1),
                 "pack_selling_price":  prod_row.get("pack_selling_price"),
+                "currency":            prod_row.get("currency", "USD"),
             }],
             headers={
                 "apikey":        _SUPABASE_KEY,
@@ -799,17 +801,20 @@ def product_add():
             else:
                 run("""INSERT INTO products
                            (product_name,quantity,selling_price,
-                            ordering_price,units_per_pack,pack_selling_price,synced)
-                       VALUES (?,?,?,?,?,?,0)""",(name,qt,p,c,u,
-                       round(float(request.form.get("pack_price","").strip()),2)
-                       if request.form.get("pack_price","").strip() else None))
+                            ordering_price,units_per_pack,pack_selling_price,
+                            currency,synced)
+                       VALUES (?,?,?,?,?,?,?,0)""",
+                    (name,qt,p,c,u,
+                     round(float(request.form.get("pack_price","").strip()),2)
+                     if request.form.get("pack_price","").strip() else None,
+                     request.form.get("currency","USD")))
                 new=q1("SELECT * FROM products WHERE product_name=? ORDER BY product_id DESC LIMIT 1",(name,))
                 if new: _push_product_to_supabase(new)
                 flash(f"✓ '{name}' added successfully.","success")
                 return redirect(url_for("inventory"))
     return render_template("product_form.html",
         editing=False,error=error,preview=preview,
-        f={"name":"","units":"1","cost":"","price":"","pack_price":"","quantity":""})
+        f={"name":"","units":"1","cost":"","price":"","pack_price":"","currency":"USD","quantity":""})
 
 
 # ── Edit product ──────────────────────────────────────────────────────────────
@@ -823,6 +828,7 @@ def product_edit(pid):
        "cost":"" if prod["ordering_price"] is None else f"{prod['ordering_price']:.2f}",
        "price":f"{prod['selling_price']:.2f}",
        "pack_price":"" if prod.get("pack_selling_price") is None else f"{prod['pack_selling_price']:.2f}",
+       "currency": prod.get("currency","USD"),
        "quantity":str(prod["quantity"])}
     if request.method == "POST":
         name=request.form.get("name","").strip()
@@ -854,10 +860,11 @@ def product_edit(pid):
             dup=q("SELECT product_id FROM products WHERE TRIM(LOWER(product_name))=TRIM(LOWER(?)) AND product_id!=?",(name,pid))
             if dup: error=f"Another product named '{name}' already exists (names are not case-sensitive)."
             else:
-                run("UPDATE products SET product_name=?,quantity=?,selling_price=?,ordering_price=?,units_per_pack=?,pack_selling_price=?,synced=0 WHERE product_id=?",
+                run("UPDATE products SET product_name=?,quantity=?,selling_price=?,ordering_price=?,units_per_pack=?,pack_selling_price=?,currency=?,synced=0 WHERE product_id=?",
                     (name,qt,p,c,u,
                      round(float(request.form.get("pack_price","").strip()),2)
                      if request.form.get("pack_price","").strip() else None,
+                     request.form.get("currency","USD"),
                      pid))
                 updated=q1("SELECT * FROM products WHERE product_id=?",(pid,))
                 if updated: _push_product_to_supabase(updated)

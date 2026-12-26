@@ -90,6 +90,7 @@ def _ensure_sync_columns():
         f"ALTER TABLE {t} ADD COLUMN {c} {d}") if c not in [
         r[1] for r in cur.execute(f"PRAGMA table_info({t})").fetchall()] else None
     _add_col("products", "pack_selling_price", "REAL")
+    _add_col("products", "currency",           "TEXT NOT NULL DEFAULT 'USD'")
     _add_col("sales",    "currency",           "TEXT NOT NULL DEFAULT 'USD'")
     _add_col("sales",    "exchange_rate",       "REAL NOT NULL DEFAULT 1.0")
     _add_col("sale_items","sell_mode",          "TEXT NOT NULL DEFAULT 'unit'")
@@ -238,8 +239,9 @@ def _pull(conn):
         cur.execute("""
             INSERT INTO products
                 (product_id, product_name, quantity, selling_price,
-                 ordering_price, units_per_pack, pack_selling_price, synced)
-            VALUES (?,?,?,?,?,?,?,1)
+                 ordering_price, units_per_pack, pack_selling_price,
+                 currency, synced)
+            VALUES (?,?,?,?,?,?,?,?,1)
             ON CONFLICT(product_id) DO UPDATE SET
                 product_name       = excluded.product_name,
                 quantity           = excluded.quantity,
@@ -247,11 +249,13 @@ def _pull(conn):
                 ordering_price     = excluded.ordering_price,
                 units_per_pack     = excluded.units_per_pack,
                 pack_selling_price = excluded.pack_selling_price,
+                currency           = excluded.currency,
                 synced             = 1
         """, (pid, p["product_name"], p["quantity"],
               p["selling_price"], p.get("ordering_price"),
               p.get("units_per_pack", 1),
-              p.get("pack_selling_price")))
+              p.get("pack_selling_price"),
+              p.get("currency", "USD")))
 
     cur.execute("SELECT product_id FROM products")
     local_ids = {r["product_id"] for r in cur.fetchall()}
@@ -338,7 +342,7 @@ def _push(conn):
     # ---- products ----
     cur.execute("""
         SELECT product_id, product_name, quantity, selling_price,
-               ordering_price, units_per_pack, pack_selling_price
+               ordering_price, units_per_pack, pack_selling_price, currency
         FROM products WHERE synced = 0
     """)
     products = [dict(r) for r in cur.fetchall()]

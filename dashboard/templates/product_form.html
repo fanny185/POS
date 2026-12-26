@@ -78,6 +78,16 @@
           <div class="pf-hint">Price when selling a whole pack — leave blank to derive from unit price</div>
         </div>
 
+        <div>
+          <label class="pf-label">Currency *</label>
+          <select name="currency" class="pf-input">
+            {% for cur in ['USD','ZWG','ZAR'] %}
+            <option value="{{ cur }}" {{ 'selected' if f.currency==cur }}>{{ cur }}</option>
+            {% endfor %}
+          </select>
+          <div class="pf-hint">Currency that all prices on this product are entered in</div>
+        </div>
+
       </div>
     </div>
   </div>

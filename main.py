@@ -188,6 +188,7 @@ add_column_if_missing("sales", "exchange_rate",   "REAL NOT NULL DEFAULT 1.0")
 add_column_if_missing("products", "ordering_price",     "REAL")
 add_column_if_missing("products", "units_per_pack",     "INTEGER NOT NULL DEFAULT 1")
 add_column_if_missing("products", "pack_selling_price", "REAL")
+add_column_if_missing("products", "currency",           "TEXT NOT NULL DEFAULT 'USD'")
 add_column_if_missing("sale_items", "unit_cost",   "REAL")
 add_column_if_missing("sale_items", "sell_mode",   "TEXT NOT NULL DEFAULT 'unit'")
 
@@ -1854,7 +1855,7 @@ def open_sales_history(parent):
 # -------------------- INVENTORY --------------------
 PRODUCT_COLUMNS = """
     product_id, product_name, quantity, selling_price,
-    ordering_price, units_per_pack
+    ordering_price, units_per_pack, pack_selling_price, currency
 """
 
 
@@ -1914,19 +1915,32 @@ def open_product_form(parent, product=None):
     add_field(3, "Selling Price per Single Unit *", price_var,
               "What the customer pays for one item")
 
-    # Pack selling price (optional — for selling whole packs at a different price)
+    # Pack selling price (optional)
     pack_price_var = tk.StringVar()
     add_field(4, "Pack Selling Price (optional)", pack_price_var,
               "Price when selling a whole pack — leave blank if same as unit × pack size")
 
-    add_field(5, "Quantity in Stock (single units) *", quantity_var,
+    # Currency selector
+    cur_lbl_row = 5 * 2
+    ttk.Label(body, text="Currency *", font=FONT_BOLD).grid(
+        row=cur_lbl_row, column=0, columnspan=2, sticky="w", pady=(10, 0))
+    prod_currency_var = tk.StringVar(value=get_setting("base_currency", "USD"))
+    cur_combo = ttk.Combobox(body, textvariable=prod_currency_var,
+                             values=CURRENCIES, state="readonly", width=10)
+    cur_combo.grid(row=cur_lbl_row + 1, column=0, columnspan=2,
+                   sticky="w", pady=(2, 0))
+    ttk.Label(body, text="Currency that your prices are entered in",
+              font=FONT_SMALL, foreground=CLR_MUTED).grid(
+        row=cur_lbl_row + 2, column=0, columnspan=2, sticky="w")
+
+    add_field(6, "Quantity in Stock (single units) *", quantity_var,
               "Example: 2 packs of 12 = enter 24")
 
     # Profit preview card
     preview_var = tk.StringVar()
     preview_card = tk.Frame(body, bg="#f0fdf4", bd=1,
                             relief="solid", padx=12, pady=8)
-    preview_card.grid(row=13, column=0, columnspan=2,
+    preview_card.grid(row=15, column=0, columnspan=2,
                       sticky="ew", pady=14)
     preview_label = tk.Label(
         preview_card,
@@ -1992,6 +2006,7 @@ def open_product_form(parent, product=None):
     if editing:
         _, old_name, old_quantity, old_price, old_cost, old_units = product[:6]
         old_pack_price = product[6] if len(product) > 6 else None
+        old_currency   = product[7] if len(product) > 7 else get_setting("base_currency","USD")
         name_var.set(old_name)
         quantity_var.set(str(old_quantity))
         price_var.set(f"{old_price:.2f}")
@@ -1999,6 +2014,7 @@ def open_product_form(parent, product=None):
         cost_var.set("" if old_cost is None else f"{old_cost:.2f}")
         if old_pack_price is not None:
             pack_price_var.set(f"{old_pack_price:.2f}")
+        prod_currency_var.set(old_currency or get_setting("base_currency","USD"))
 
     update_preview()
     name_entry.focus_set()
@@ -2069,19 +2085,22 @@ def open_product_form(parent, product=None):
                 UPDATE products
                 SET product_name=?, quantity=?, selling_price=?,
                     ordering_price=?, units_per_pack=?,
-                    pack_selling_price=?, synced=0
+                    pack_selling_price=?, currency=?, synced=0
                 WHERE product_id=?
             """, (name, quantity, price, cost, units,
                   pack_price if pack_price_var.get().strip() else None,
+                  prod_currency_var.get(),
                   product_id))
         else:
             cursor.execute("""
                 INSERT INTO products
                     (product_name, quantity, selling_price,
-                     ordering_price, units_per_pack, pack_selling_price, synced)
-                VALUES (?, ?, ?, ?, ?, ?, 0)
+                     ordering_price, units_per_pack, pack_selling_price,
+                     currency, synced)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0)
             """, (name, quantity, price, cost, units,
-                  pack_price if pack_price_var.get().strip() else None))
+                  pack_price if pack_price_var.get().strip() else None,
+                  prod_currency_var.get()))
 
         connection.commit()
         form.destroy()
@@ -2384,14 +2403,14 @@ def build_inventory(window):
 
     # ── Product table — expands to fill remaining space ───────────────────
     columns = (
-        "ID", "Product", "Stock", "Units/Pack",
-        "Pack Cost", "Unit Cost", "Sell Price", "Profit/Unit", "Margin"
+        "ID", "Product", "Currency", "Stock", "Units/Pack",
+        "Pack Cost", "Unit Cost", "Sell Price", "Pack Price", "Profit/Unit", "Margin"
     )
     table_frame, table = make_table(
         window, columns,
-        (48, 215, 72, 85, 90, 90, 90, 90, 72),
+        (48, 200, 72, 60, 80, 85, 85, 85, 85, 85, 65),
         numeric=("ID", "Stock", "Units/Pack", "Pack Cost",
-                 "Unit Cost", "Sell Price", "Profit/Unit", "Margin"),
+                 "Unit Cost", "Sell Price", "Pack Price", "Profit/Unit", "Margin"),
         left=("Product",), stripe=True, sortable=True
     )
     table_frame.pack(fill="both", expand=True, padx=14, pady=2)
@@ -2413,7 +2432,9 @@ def build_inventory(window):
         low = out = missing_cost = shown_count = in_stock = 0
         stock_cost = stock_retail = 0.0
 
-        for pid, name, quantity, price, pack_cost, units in rows:
+        for pid, name, quantity, price, pack_cost, units, pack_price, prod_cur in rows:
+            unit_cost = unit_cost_of(pack_cost, units)
+            sym = CURRENCY_SYMBOLS.get(prod_cur or "USD", prod_cur or "USD")
             unit_cost = unit_cost_of(pack_cost, units)
 
             if quantity == 0:
@@ -2459,10 +2480,11 @@ def build_inventory(window):
             table.insert(
                 "", "end",
                 values=(
-                    pid, name, quantity, units,
+                    pid, name, sym, quantity, units,
                     fmt_or_dash(pack_cost),
                     fmt_or_dash(unit_cost, unit=True),
-                    f"{price:.2f}",
+                    f"{sym}{price:.2f}",
+                    fmt_or_dash(pack_price) if pack_price else "—",
                     fmt_or_dash(unit_profit, unit=True),
                     fmt_percent(unit_profit, price)
                 ),
@@ -2871,12 +2893,15 @@ def build_point_of_sale(pos_window):
         ))
 
     def label_for(row):
-        pid, name, stock, price, upp, psp = row[0], row[1], row[2], row[3], row[4] or 1, row[5]
+        pid, name, stock, price, upp, psp, cur = (
+            row[0], row[1], row[2], row[3], row[4] or 1, row[5],
+            row[6] if len(row) > 6 else "USD")
+        sym = CURRENCY_SYMBOLS.get(cur or "USD", cur or "USD")
         pack_info = ""
         if upp > 1:
-            pack_info = f" | Pack({upp}): {psp:.2f}" if psp else f" | Pack({upp})"
+            pack_info = f" | Pack({upp}): {sym}{psp:.2f}" if psp else f" | Pack({upp})"
         return (f"{pid} | {name} | "
-                f"Stock: {stock} | Unit: {price:.2f}{pack_info}")
+                f"Stock: {stock} | {sym} {price:.2f}{pack_info}")
 
     def apply_filter(*_):
         term = search_var.get().strip().lower()
@@ -2934,7 +2959,7 @@ def build_point_of_sale(pos_window):
     def load_products(*_):
         cursor.execute("""
             SELECT product_id, product_name, quantity, selling_price,
-                   units_per_pack, pack_selling_price
+                   units_per_pack, pack_selling_price, currency
             FROM products WHERE quantity > 0
             ORDER BY product_name COLLATE NOCASE
         """)
@@ -2972,6 +2997,7 @@ def build_point_of_sale(pos_window):
         row   = product_data[selected]
         pid   = row[0]; name = row[1]; stock = row[2]
         price = row[3]; upp  = row[4] or 1; psp = row[5]
+        prod_cur = row[6] if len(row) > 6 else "USD"
         mode  = sell_mode_var.get()
 
         # Determine price and actual units to deduct
@@ -3000,7 +3026,10 @@ def build_point_of_sale(pos_window):
         else:
             cart[pid] = {"name": name, "qty": units_to_deduct,
                          "price": price, "unit_price": unit_price,
-                         "mode": mode, "upp": upp}
+                         "mode": mode, "upp": upp, "currency": prod_cur}
+        # Auto-set sale currency to match the first product added
+        if len(cart) == 1:
+            sale_currency_var.set(prod_cur)
 
         redraw_cart()
 
