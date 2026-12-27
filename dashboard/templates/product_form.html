@@ -115,12 +115,17 @@
     {% endif %}
   </div>
 
-  <div style="display:flex;gap:10px">
+  <div style="display:flex;gap:10px;margin-top:4px">
     <button type="submit" class="btn btn-blue"
+            style="font-size:.95rem;padding:10px 20px;font-weight:700"
             onclick="document.getElementById('form_action').value='save'">
-      {{ '✓ Save Changes' if editing else '✓ Add Product' }}
+      ✓ {{ 'Save Changes' if editing else 'Add Product' }}
     </button>
-    <a href="{{ url_for('inventory') }}" class="btn btn-grey">Cancel</a>
+    <a href="{{ url_for('inventory') }}"
+       class="btn btn-grey"
+       style="font-size:.95rem;padding:10px 20px">
+      ✕ Cancel
+    </a>
   </div>
 
 </form>

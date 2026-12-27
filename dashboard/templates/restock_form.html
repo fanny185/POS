@@ -118,9 +118,16 @@
     </div>
   </div>
 
-  <div style="display:flex;gap:10px">
-    <button type="submit" class="btn btn-blue">✓ Add Stock</button>
-    <a href="{{ url_for('inventory') }}" class="btn btn-grey">Cancel</a>
+  <div style="display:flex;gap:10px;margin-top:4px">
+    <button type="submit" class="btn btn-blue"
+            style="font-size:.95rem;padding:10px 20px;font-weight:700">
+      ✓ Add Stock
+    </button>
+    <a href="{{ url_for('inventory') }}"
+       class="btn btn-grey"
+       style="font-size:.95rem;padding:10px 20px">
+      ✕ Cancel
+    </a>
   </div>
 
 </form>

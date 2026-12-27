@@ -1590,18 +1590,23 @@ def show_receipt(sale_id, sale_date, items, total,
     sep = ttk.Separator(window, orient="horizontal")
     sep.pack(fill="x", padx=12)
 
-    buttons = ttk.Frame(window)
-    buttons.pack(pady=12)
+    r_footer = tk.Frame(window, bg=CLR_BG,
+                        highlightbackground=CLR_BORDER, highlightthickness=1)
+    r_footer.pack(fill="x", side="bottom")
+    r_inner = tk.Frame(r_footer, bg=CLR_BG)
+    r_inner.pack(pady=10)
 
-    ttk.Button(
-        buttons, text="🖨  Print Receipt", style="Accent.TButton",
-        command=lambda: print_text(receipt, window)
-    ).pack(side="left", padx=8)
+    tk.Button(r_inner, text="  🖨  Print Receipt  ",
+              font=(FONT_FAMILY,11,"bold"), bg=CLR_BLUE, fg="white",
+              activebackground="#1d4ed8", relief="flat", bd=0,
+              padx=10, pady=8, cursor="hand2",
+              command=lambda: print_text(receipt, window)).pack(side="left", padx=8)
 
-    ttk.Button(
-        buttons, text="Close",
-        command=window.destroy
-    ).pack(side="left", padx=8)
+    tk.Button(r_inner, text="  ✕  Close  ",
+              font=(FONT_FAMILY,11), bg=CLR_BG, fg=CLR_MUTED,
+              activebackground=CLR_BORDER, relief="flat", bd=1,
+              padx=10, pady=8, cursor="hand2",
+              command=window.destroy).pack(side="left", padx=8)
 
 
 def show_saved_receipt(sale_id, parent):
@@ -1846,14 +1851,21 @@ def open_sales_history(parent):
     sep = ttk.Separator(window, orient="horizontal")
     sep.pack(fill="x", padx=20, pady=4)
 
-    buttons = ttk.Frame(window)
-    buttons.pack(pady=10)
-
-    ttk.Button(buttons, text="View Receipt", style="Accent.TButton",
-               command=view_receipt).pack(side="left", padx=8)
-    ttk.Button(buttons, text="Cancel / Reverse Selected Sale",
-               style="Danger.TButton",
-               command=reverse_selected).pack(side="left", padx=8)
+    hist_footer = tk.Frame(window, bg=CLR_BG,
+                             highlightbackground=CLR_BORDER, highlightthickness=1)
+    hist_footer.pack(fill="x", side="bottom")
+    hist_inner = tk.Frame(hist_footer, bg=CLR_BG)
+    hist_inner.pack(pady=10)
+    tk.Button(hist_inner, text="  🖨  View Receipt  ",
+              font=(FONT_FAMILY,11,"bold"), bg=CLR_BLUE, fg="white",
+              activebackground="#1d4ed8", relief="flat", bd=0,
+              padx=10, pady=8, cursor="hand2",
+              command=view_receipt).pack(side="left", padx=8)
+    tk.Button(hist_inner, text="  ↩  Reverse Selected  ",
+              font=(FONT_FAMILY,11,"bold"), bg=CLR_RED, fg="white",
+              activebackground="#b91c1c", relief="flat", bd=0,
+              padx=10, pady=8, cursor="hand2",
+              command=reverse_selected).pack(side="left", padx=8)
 
     receipt_entry.bind("<Return>", lambda event: find())
     table.bind("<Double-1>", view_receipt)
@@ -2749,13 +2761,21 @@ def build_inventory(window):
                 f"✓ {broken} unit(s) of '{name}' written off.\n"
                 f"Reason: {reason}", parent=window)
 
-        btn_row = ttk.Frame(bw)
-        btn_row.pack(pady=8)
-        ttk.Button(btn_row, text="Record Write-off",
-                   style="Danger.TButton",
-                   command=save_breakage).pack(side="left", padx=8)
-        ttk.Button(btn_row, text="Cancel",
-                   command=bw.destroy).pack(side="left", padx=8)
+        b_footer = tk.Frame(bw, bg=CLR_BG,
+                             highlightbackground=CLR_BORDER, highlightthickness=1)
+        b_footer.pack(fill="x", side="bottom")
+        b_inner = tk.Frame(b_footer, bg=CLR_BG)
+        b_inner.pack(pady=10)
+        tk.Button(b_inner, text="  🔴  Record Write-off  ",
+                  font=(FONT_FAMILY,11,"bold"), bg=CLR_RED, fg="white",
+                  activebackground="#b91c1c", relief="flat", bd=0,
+                  padx=10, pady=8, cursor="hand2",
+                  command=save_breakage).pack(side="left", padx=8)
+        tk.Button(b_inner, text="  ✕  Cancel  ",
+                  font=(FONT_FAMILY,11), bg=CLR_BG, fg=CLR_MUTED,
+                  activebackground=CLR_BORDER, relief="flat", bd=1,
+                  padx=10, pady=8, cursor="hand2",
+                  command=bw.destroy).pack(side="left", padx=8)
 
     def focus_product(pid, action=None):
         search_var.set("")
@@ -4317,7 +4337,11 @@ def build_reports(window):
         else:
             txt.insert("end", "No products recorded for this period.")
         txt.config(state="disabled")
-        ttk.Button(win, text="Close", command=win.destroy).pack(pady=8)
+        tk.Button(win, text="  ✕  Close  ",
+                  font=(FONT_FAMILY,11), bg=CLR_BG, fg=CLR_MUTED,
+                  activebackground=CLR_BORDER, relief="flat", bd=1,
+                  padx=10, pady=8, cursor="hand2",
+                  command=win.destroy).pack(pady=8)
 
     profit_table.bind("<Double-1>", show_period_products)
 
@@ -4608,13 +4632,22 @@ def build_reports(window):
                 f"Sale #{sale_id} updated. New total: {fmt_money(new_total)}",
                 parent=window)
 
-        btn_row = tk.Frame(ew, bg=CLR_BG)
-        btn_row.pack(pady=(4, 12))
-        ttk.Button(btn_row, text="✓ Save Changes",
-                   style="Success.TButton",
-                   command=save_edits).pack(side="left", padx=8)
-        ttk.Button(btn_row, text="Cancel",
-                   command=ew.destroy).pack(side="left", padx=8)
+        # ── Fixed footer with Save / Cancel ──────────────────────────────
+        edit_footer = tk.Frame(ew, bg=CLR_BG,
+                               highlightbackground=CLR_BORDER, highlightthickness=1)
+        edit_footer.pack(fill="x", side="bottom", pady=0)
+        btn_inner = tk.Frame(edit_footer, bg=CLR_BG)
+        btn_inner.pack(pady=10)
+        tk.Button(btn_inner, text="  ✓  Save Changes  ",
+                  font=(FONT_FAMILY,11,"bold"), bg=CLR_GREEN, fg="white",
+                  activebackground="#15803d", relief="flat", bd=0,
+                  padx=10, pady=8, cursor="hand2",
+                  command=save_edits).pack(side="left", padx=8)
+        tk.Button(btn_inner, text="  ✕  Cancel  ",
+                  font=(FONT_FAMILY,11), bg=CLR_BG, fg=CLR_MUTED,
+                  activebackground=CLR_BORDER, relief="flat", bd=1,
+                  padx=10, pady=8, cursor="hand2",
+                  command=ew.destroy).pack(side="left", padx=8)
 
 
 
@@ -5798,9 +5831,9 @@ def show_login():
     sign_in_btn.pack(fill="x", padx=36, pady=(14, 6))
 
     tk.Label(login_win,
-             text="Default:  admin  /  admin1234",
-             font=(FONT_FAMILY, 8),
-             bg=t["bg"], fg=t["muted"]).pack()
+             text="Default login:  admin  /  admin1234",
+             font=(FONT_FAMILY, 9),
+             bg=t["bg"], fg=t["muted"]).pack(pady=(2,8))
 
     def attempt_login(event=None):
         if sign_in_btn["state"] == "disabled":
