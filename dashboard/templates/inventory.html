@@ -70,7 +70,7 @@
 <!-- Flash messages -->
 {% with msgs = get_flashed_messages(with_categories=true) %}
   {% for cat, msg in msgs %}
-  <div class="alert {{ 'alert-g' if cat=='success' else 'alert-r' }}">{{ msg }}</div>
+  <div class="alert {{ 'alert-g' if cat=='success' else ('alert-w' if cat=='warning' else 'alert-r') }}">{{ msg }}</div>
   {% endfor %}
 {% endwith %}
 

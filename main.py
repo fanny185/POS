@@ -1933,8 +1933,8 @@ def open_product_form(parent, product=None):
               font=FONT_SMALL, foreground=CLR_MUTED).grid(
         row=cur_lbl_row + 2, column=0, columnspan=2, sticky="w")
 
-    add_field(6, "Quantity in Stock (single units) *", quantity_var,
-              "Example: 2 packs of 12 = enter 24")
+    add_field(6, "Quantity in Stock *", quantity_var,
+              "Can be decimal for weight/partial units (e.g. 10.5 kg, 24 loaves)")
 
     # Profit preview card
     preview_var = tk.StringVar()
@@ -2033,15 +2033,26 @@ def open_product_form(parent, product=None):
             units, cost, price = read_pricing()
             cost     = money(cost)
             price    = money(price)
-            quantity = parse_number(quantity_var.get().strip(), whole=True)
         except ValueError:
             messagebox.showerror(
                 "Invalid Input",
-                "Units per pack must be a whole number ≥ 1, "
-                "stock must be a whole number, "
+                "Units per pack must be a whole number ≥ 1 "
                 "and prices must be valid non-negative numbers.",
                 parent=form
             )
+            return
+
+        # Stock quantity — allow decimals for weight/partial units
+        qty_raw = quantity_var.get().strip()
+        try:
+            quantity = float(qty_raw)
+            if quantity < 0:
+                raise ValueError
+            quantity = round(quantity, 3)
+        except ValueError:
+            messagebox.showerror("Invalid Quantity",
+                "Stock quantity must be a valid non-negative number (e.g. 10, 0.5, 2.5).",
+                parent=form)
             return
 
         product_id = product[0] if editing else -1
@@ -2129,7 +2140,7 @@ def open_product_form(parent, product=None):
 
 def open_restock_dialog(parent, product):
     """Add stock by packs or single units, optionally updating pack cost."""
-    pid, name, quantity, _, pack_cost, units = product
+    pid, name, quantity, old_price, pack_cost, units = product[0], product[1], product[2], product[3], product[4], product[5]
     units = units or 1
 
     dialog = tk.Toplevel(parent)
@@ -2189,10 +2200,15 @@ def open_restock_dialog(parent, product):
               font=FONT_NORMAL).pack(anchor="w")
 
     def units_to_add():
-        amount = parse_number(amount_var.get().strip(), whole=True)
-        if amount < 1:
-            raise ValueError
-        return amount * units if mode_var.get() == "packs" else amount
+        raw = amount_var.get().strip()
+        try:
+            amount = float(raw)
+            if amount <= 0:
+                raise ValueError
+            amount = round(amount, 3)
+        except ValueError:
+            raise ValueError("Enter a valid positive number.")
+        return round(amount * units, 3) if mode_var.get() == "packs" else amount
 
     def update_result(*_):
         try:
@@ -2212,7 +2228,7 @@ def open_restock_dialog(parent, product):
             added = units_to_add()
         except ValueError:
             messagebox.showerror("Invalid Amount",
-                                 "Enter a whole number greater than 0.",
+                                 "Enter a number greater than 0.",
                                  parent=dialog)
             return
 
@@ -2226,36 +2242,55 @@ def open_restock_dialog(parent, product):
                                      parent=dialog)
                 return
 
-        # Weighted average cost — blend old and new ordering price
-        # based on existing vs new units so cost stays accurate
+        # Weighted average cost blending
+        final_cost = new_cost
         if new_cost is not None and pack_cost is not None and new_cost != pack_cost:
             old_units   = quantity
             new_units   = added
-            old_uc      = pack_cost / units        # cost per single unit (old)
-            new_uc      = new_cost  / units        # cost per single unit (new)
+            old_uc      = pack_cost / units
+            new_uc      = new_cost  / units
             total_units = old_units + new_units
             if total_units > 0:
                 blended_uc   = (old_units * old_uc + new_units * new_uc) / total_units
-                blended_pack = round(blended_uc * units, 4)   # back to per-pack
+                blended_pack = round(blended_uc * units, 4)
             else:
                 blended_pack = new_cost
             final_cost = blended_pack
-            # Show the user what blending happened
-            messagebox.showinfo(
-                "Cost Blended",
-                f"Previous cost:  {pack_cost:.2f} / pack\n"
-                f"New batch cost: {new_cost:.2f} / pack\n\n"
-                f"Weighted average: {final_cost:.4f} / pack\n"
-                f"({old_units} old units × {old_uc:.4f}  +  "
-                f"{new_units} new units × {new_uc:.4f})",
-                parent=dialog
+
+            # Suggest a new selling price to maintain the same margin
+            if old_uc > 0 and old_price > 0:
+                old_margin    = (old_price - old_uc) / old_price
+                new_uc_actual = blended_uc
+                suggested_price = round(new_uc_actual / (1 - old_margin), 2) if old_margin < 1 else round(new_uc_actual * 1.3, 2)
+            else:
+                suggested_price = None
+
+            msg = (
+                f"Ordering price changed:\n"
+                f"  Old: {pack_cost:.2f}/pack → New: {new_cost:.2f}/pack\n"
+                f"  Blended avg cost: {final_cost:.4f}/pack ({blended_uc:.4f}/unit)\n"
             )
-        else:
-            final_cost = new_cost   # None = keep existing, or same price
+            if suggested_price and suggested_price != old_price:
+                msg += (
+                    f"\nTo maintain your current margin ({old_margin*100:.1f}%),\n"
+                    f"consider updating selling price to: {suggested_price:.2f}\n"
+                    f"(current: {old_price:.2f})"
+                )
+                if messagebox.askyesno(
+                    "Cost Changed — Update Selling Price?",
+                    msg + "\n\nUpdate selling price now?",
+                    parent=dialog
+                ):
+                    cursor.execute(
+                        "UPDATE products SET selling_price=?, synced=0 WHERE product_id=?",
+                        (suggested_price, pid)
+                    )
+            else:
+                messagebox.showinfo("Cost Blended", msg, parent=dialog)
 
         cursor.execute("""
             UPDATE products
-            SET quantity = quantity + ?,
+            SET quantity = ROUND(quantity + ?, 6),
                 ordering_price = COALESCE(?, ordering_price),
                 synced = 0
             WHERE product_id = ?
@@ -2933,12 +2968,13 @@ def build_point_of_sale(pos_window):
         for pid, item in cart.items():
             display_price = money(item["price"] * rate)
             display_total = money(item["qty"] * item["price"] * rate)
+            qty_str = f"{item['qty']:g}"  # removes trailing zeros: 0.5 not 0.500
             cart_table.insert(
                 "", "end",
                 values=(
                     pid, item["name"],
                     "Pack" if item.get("mode") == "pack" else "Unit",
-                    item["qty"],
+                    qty_str,
                     fmt_currency(display_price, cur),
                     fmt_currency(display_total, cur),
                 )
@@ -2985,12 +3021,13 @@ def build_point_of_sale(pos_window):
                                  parent=pos_window)
             return
         try:
-            qty = parse_number(quantity_entry.get().strip(), whole=True)
+            qty = float(quantity_entry.get().strip())
             if qty <= 0:
                 raise ValueError
+            qty = round(qty, 3)
         except ValueError:
             messagebox.showerror("Invalid Quantity",
-                                 "Quantity must be a positive whole number.",
+                                 "Quantity must be a positive number (e.g. 1, 0.5, 2.5).",
                                  parent=pos_window)
             return
 
@@ -3002,15 +3039,15 @@ def build_point_of_sale(pos_window):
 
         # Determine price and actual units to deduct
         if mode == "pack" and upp > 1:
-            unit_price    = psp if psp else money(price * upp)
-            units_to_deduct = qty * upp
+            unit_price      = psp if psp else money(price * upp)
+            units_to_deduct = round(qty * upp, 3)
         else:
-            unit_price    = price
+            unit_price      = price
             units_to_deduct = qty
 
         already_in_cart = cart.get(pid, {}).get("qty", 0)
 
-        if units_to_deduct + already_in_cart > stock:
+        if units_to_deduct + already_in_cart > stock + 0.001:  # small tolerance for float math
             if messagebox.askyesno(
                 "Insufficient Stock",
                 f"Only {stock} units available "
@@ -3262,11 +3299,12 @@ def build_point_of_sale(pos_window):
 
                 for pid, item in cart.items():
                     line_total = money(item["qty"] * item["price"])
+                    # Atomic stock decrement — use >= with small tolerance for float math
                     cursor.execute("""
-                        UPDATE products SET quantity = quantity - ?,
+                        UPDATE products SET quantity = ROUND(quantity - ?, 6),
                                            synced = 0
                         WHERE product_id = ? AND quantity >= ?
-                    """, (item["qty"], pid, item["qty"]))
+                    """, (item["qty"], pid, item["qty"] - 0.001))
                     if cursor.rowcount != 1:
                         raise ValueError(
                             f"Insufficient stock for {item['name']} "

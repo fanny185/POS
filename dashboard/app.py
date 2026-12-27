@@ -885,11 +885,12 @@ def product_restock(pid):
         mode=request.form.get("mode","packs"); amount=request.form.get("amount","").strip()
         cost=request.form.get("cost","").strip()
         try:
-            amt=int(amount)
-            if amt<1: raise ValueError
-        except ValueError: error="Enter a whole number greater than 0."
+            amt = float(amount)
+            if amt <= 0: raise ValueError
+            amt = round(amt, 3)
+        except ValueError: error="Enter a valid positive number (decimals allowed, e.g. 0.5)."
         else:
-            added=amt*units if mode=="packs" else amt; new_cost=None
+            added = round(amt*units, 3) if mode=="packs" else amt; new_cost=None
             if cost:
                 try:
                     new_cost=round(float(cost),2)
@@ -899,6 +900,7 @@ def product_restock(pid):
                 # Weighted average cost: blend old and new ordering price
                 final_cost = new_cost
                 old_op = prod["ordering_price"]
+                suggested_price = None
                 if new_cost is not None and old_op is not None and new_cost != old_op:
                     old_units  = prod["quantity"]
                     new_units  = added
@@ -908,10 +910,18 @@ def product_restock(pid):
                     if total_u > 0:
                         blended_uc = (old_units*old_uc + new_units*new_uc) / total_u
                         final_cost = round(blended_uc * units, 4)
-                run("UPDATE products SET quantity=quantity+?,ordering_price=COALESCE(?,ordering_price),synced=0 WHERE product_id=?",(added,final_cost,pid))
+                    # Suggest new selling price to maintain margin
+                    old_price = prod["selling_price"]
+                    if old_uc > 0 and old_price > old_uc:
+                        old_margin = (old_price - old_uc) / old_price
+                        new_uc_b   = final_cost / units
+                        suggested_price = round(new_uc_b / (1 - old_margin), 2) if old_margin < 1 else round(new_uc_b * 1.3, 2)
+                run("UPDATE products SET quantity=ROUND(quantity+?,6),ordering_price=COALESCE(?,ordering_price),synced=0 WHERE product_id=?",(added,final_cost,pid))
                 updated=q1("SELECT * FROM products WHERE product_id=?",(pid,))
                 if updated: _push_product_to_supabase(updated)
-                flash(f"✓ Added {added} units to '{prod['product_name']}'. New stock: {prod['quantity']+added}.","success")
+                flash(f"✓ Added {added:g} units to '{prod['product_name']}'. New stock: {prod['quantity']+added:.3g}.","success")
+                if suggested_price and suggested_price != prod["selling_price"]:
+                    flash(f"💡 Cost changed — suggested new selling price: {suggested_price:.2f} (current: {prod['selling_price']:.2f}). Update in Edit Product if needed.","warning")
                 return redirect(url_for("inventory"))
         try:
             a=int(amount); ap=a*units if request.form.get("mode","packs")=="packs" else a
