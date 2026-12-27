@@ -1,9 +1,9 @@
-# RetailPOS — Shop PC Setup Guide
+# POS New — Shop PC Setup Guide
 
 ## What this system does
 
 ```
-Shop PC (RetailPOS.exe)
+Shop PC (POS New.exe)
        │
        │  sells, records to local SQLite
        │  syncs every 15 seconds  ──────────────►  Supabase (cloud database)
@@ -23,22 +23,22 @@ Shop PC (RetailPOS.exe)
 
 ## Step 1 — Copy files to the shop PC
 
-Copy the entire `RetailPOS` folder (from `dist\RetailPOS\`) to the shop PC.
-Recommended location: `C:\RetailPOS\`
+Copy the entire `POS New` folder (from `dist\POS New\`) to the shop PC.
+Recommended location: `C:\POS New\`
 
-The folder must stay together — `RetailPOS.exe` cannot be moved out of it.
+The folder must stay together — `POS New.exe` cannot be moved out of it.
 
 ---
 
 ## Step 2 — Create the .env file
 
-Inside the `RetailPOS` folder, create a plain text file named exactly `.env`
+Inside the `POS New` folder, create a plain text file named exactly `.env`
 (no other extension). Paste the following content and fill in the values:
 
 ```
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_KEY=your-supabase-service-role-key
-DASHBOARD_PASSWORD=RetailPOS@2026
+DASHBOARD_PASSWORD=POS New@2026
 ```
 
 > **Keep this file private.** Do not share or email it.
@@ -49,7 +49,7 @@ DASHBOARD_PASSWORD=RetailPOS@2026
 
 ## Step 3 — Create a desktop shortcut
 
-Right-click `RetailPOS.exe` → Send to → Desktop (create shortcut).
+Right-click `POS New.exe` → Send to → Desktop (create shortcut).
 
 Or run `setup_shop.bat` (see below) which does this automatically.
 
@@ -71,7 +71,7 @@ The owner can log in from any browser at:
 **https://pos-z7il.onrender.com**
 
 - Username: `admin`
-- Password: `RetailPOS@2026`
+- Password: `POS New@2026`
 
 > Change the password in Render → Environment → `DASHBOARD_PASSWORD`.
 
@@ -81,7 +81,7 @@ The owner can log in from any browser at:
 
 If you have the full project folder, run `setup_shop.bat` on the shop PC.
 It will:
-- Copy the app to `C:\RetailPOS\`
+- Copy the app to `C:\POS New\`
 - Create the `.env` file automatically
 - Create a desktop shortcut
 - Optionally add it to Windows startup
@@ -96,7 +96,7 @@ It will:
 | "● Offline" stays permanently | No internet / wrong Supabase URL | Check internet, check `.env` values |
 | "✗ Sync error" | Wrong SUPABASE_KEY | Paste key again from Supabase dashboard |
 | Dashboard shows old data | Shop PC offline for a while | Wait — it will sync when back online |
-| App won't start | Antivirus blocked the exe | Add `RetailPOS.exe` to antivirus exclusions |
+| App won't start | Antivirus blocked the exe | Add `POS New.exe` to antivirus exclusions |
 
 ---
 

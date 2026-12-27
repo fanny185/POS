@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>{% block title %}RetailPOS Dashboard{% endblock %}</title>
+<title>{% block title %}POS New Dashboard{% endblock %}</title>
 <style>
 /* ── CSS Variables: Light theme (default) ────────────────────────────── */
 :root {
@@ -252,7 +252,7 @@ input:focus,select:focus,textarea:focus{
 <body>
 {% if session.get('ok') %}
 <nav class="nav">
-  <span class="nav-brand">📊 RetailPOS</span>
+  <span class="nav-brand">📊 POS New</span>
   <a href="{{ url_for('home') }}"      class="{{ 'on' if request.endpoint=='home' }}">🏠 Home</a>
   <a href="{{ url_for('sales') }}"     class="{{ 'on' if request.endpoint=='sales' }}">🧾 Sales</a>
   <a href="{{ url_for('reports') }}"   class="{{ 'on' if request.endpoint=='reports' }}">📈 Reports</a>
@@ -280,7 +280,7 @@ input:focus,select:focus,textarea:focus{
 <script>
 /* ── Dark / Light mode ──────────────────────────────────────────────── */
 (function(){
-  var saved = localStorage.getItem('retailpos-theme') || 'light';
+  var saved = localStorage.getItem('posnew-theme') || 'light';
   document.documentElement.setAttribute('data-theme', saved);
   // button text updated after DOM ready
 })();
@@ -289,7 +289,7 @@ function toggleTheme(){
   var html = document.documentElement;
   var next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
   html.setAttribute('data-theme', next);
-  localStorage.setItem('retailpos-theme', next);
+  localStorage.setItem('posnew-theme', next);
   updateThemeBtn(next);
 }
 

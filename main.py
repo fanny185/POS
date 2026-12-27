@@ -122,7 +122,7 @@ CLR_AMBER = "#92400e"
 
 # -------------------- SETTINGS --------------------
 APP_VERSION = "3.5"
-STORE_NAME = "RETAIL POS SYSTEM"
+STORE_NAME = "POS NEW"
 LOW_STOCK_LEVEL = _config.LOW_STOCK_THRESHOLD if _SYNC_AVAILABLE else 5
 DB_FILE = "pos.db"
 RECEIPT_WIDTH = 46
@@ -541,7 +541,7 @@ def get_stock(product_id):
 
 # -------------------- MAIN WINDOW --------------------
 root = tk.Tk()
-root.title(f"RetailPOS - Point of Sale System (v{APP_VERSION})")
+root.title(f"POS New - Point of Sale System (v{APP_VERSION})")
 root.geometry("1280x800")
 root.minsize(900, 600)
 root.configure(bg=CLR_BG)
@@ -1369,13 +1369,13 @@ def _manual_sync():
     if not _SYNC_AVAILABLE:
         messagebox.showinfo("Cloud Sync",
             "Cloud sync is not configured.\n"
-            "Edit C:\\RetailPOS\\.env and add your Supabase credentials.",
+            "Edit C:\\POS New\\.env and add your Supabase credentials.",
             parent=root)
         return
     if not _config.is_configured():
         messagebox.showinfo("Cloud Sync",
             "Supabase credentials are missing.\n"
-            "Edit C:\\RetailPOS\\.env and add SUPABASE_URL and SUPABASE_KEY.",
+            "Edit C:\\POS New\\.env and add SUPABASE_URL and SUPABASE_KEY.",
             parent=root)
         return
     _sync_btn.config(text="⟳ Syncing…", state="disabled")
@@ -1444,7 +1444,7 @@ def _open_sync_info(event=None):
         messagebox.showinfo(
             "Cloud Sync",
             "Cloud sync is not configured.\n\n"
-            "Edit  C:\\RetailPOS\\.env  and add your Supabase URL and key.",
+            "Edit  C:\\POS New\\.env  and add your Supabase URL and key.",
             parent=root
         )
         return
@@ -5582,7 +5582,7 @@ def show_login():
     t = _THEMES[_current_theme["name"]]
 
     login_win = tk.Toplevel()
-    login_win.title("RetailPOS — Sign In")
+    login_win.title("POS New — Sign In")
     login_win.resizable(False, False)
     login_win.configure(bg=t["bg"])
     login_win.grab_set()
@@ -5623,7 +5623,7 @@ def show_login():
 
     txt = tk.Frame(row, bg=t["nav_bg"])
     txt.pack(side="left")
-    tk.Label(txt, text="RetailPOS",
+    tk.Label(txt, text="POS New",
              font=(FONT_FAMILY, 18, "bold"),
              bg=t["nav_bg"], fg="white").pack(anchor="w")
     tk.Label(txt, text="Point of Sale System",

@@ -1,5 +1,5 @@
 # ============================================================
-#  RetailPOS  –  Owner Web Dashboard
+#  POS New  –  Owner Web Dashboard
 #  Reads from Supabase (cloud) when online, local SQLite as fallback.
 #  Writes always go to local SQLite (sync.py pushes them to cloud).
 # ============================================================
@@ -1069,7 +1069,7 @@ if __name__ == "__main__":
         s.close()
     except Exception:
         local_ip = "YOUR-PC-IP"
-    print(f"\n  RetailPOS Dashboard")
+    print(f"\n  POS New Dashboard")
     print(f"  ─────────────────────────────────────────")
     print(f"  This computer:  http://localhost:{port}")
     print(f"  Phone/Tablet:   http://{local_ip}:{port}")
