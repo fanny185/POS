@@ -2922,9 +2922,10 @@ def build_point_of_sale(pos_window):
     product_data = {}
 
     def cart_total():
-        """Total in USD (base currency)."""
+        """Total in base currency (USD). Uses unit_price × display_qty per line."""
         return money(sum(
-            money(item["qty"] * item["price"]) for item in cart.values()
+            money(item["display_qty"] * item["unit_price"])
+            for item in cart.values()
         ))
 
     def label_for(row):
@@ -2966,31 +2967,33 @@ def build_point_of_sale(pos_window):
         cur = sale_currency_var.get()
         rate = get_exchange_rates().get(cur, 1.0)
         for pid, item in cart.items():
-            display_price = money(item["price"] * rate)
-            display_total = money(item["qty"] * item["price"] * rate)
-            qty_str = f"{item['qty']:g}"  # removes trailing zeros: 0.5 not 0.500
+            # Display price and total in selected currency
+            display_price = money(item["unit_price"] * rate)
+            display_total = money(item["display_qty"] * item["unit_price"] * rate)
+            qty_str = f"{item['display_qty']:g}"
+            mode_str = "Pack" if item.get("mode") == "pack" else "Unit"
             cart_table.insert(
                 "", "end",
                 values=(
                     pid, item["name"],
-                    "Pack" if item.get("mode") == "pack" else "Unit",
+                    mode_str,
                     qty_str,
                     fmt_currency(display_price, cur),
                     fmt_currency(display_total, cur),
                 )
             )
         lines = len(cart)
-        units = sum(item["qty"] for item in cart.values())
+        units = sum(item["display_qty"] for item in cart.values())
         total_usd = cart_total()
         total_display = money(total_usd * rate)
         if cart:
             total_var.set(
-                f"  {lines} line(s)   {units} unit(s)   "
+                f"  {lines} line(s)   {units:g} item(s)   "
                 f"Total:  {fmt_currency(total_display, cur)}"
             )
         else:
             total_var.set("  Cart is empty")
-        set_nav_badge("pos", f"{units} in cart" if cart else "")
+        set_nav_badge("pos", f"{units:g} in cart" if cart else "")
 
     def load_products(*_):
         cursor.execute("""
@@ -3002,8 +3005,16 @@ def build_point_of_sale(pos_window):
         all_products[:] = cursor.fetchall()
         for row in all_products:
             if row[0] in cart:
-                cart[row[0]]["name"]  = row[1]
+                cart[row[0]]["name"] = row[1]
+                # Only update unit_price/price if the product hasn't changed mode
                 cart[row[0]]["price"] = row[3]
+                # If selling as pack, recalculate unit_price from new pack_selling_price
+                if cart[row[0]].get("mode") == "pack":
+                    upp = row[4] or 1
+                    psp = row[5]
+                    cart[row[0]]["unit_price"] = psp if psp else money(row[3] * upp)
+                else:
+                    cart[row[0]]["unit_price"] = row[3]
         for pid in list(cart):
             if get_stock(pid) < cart[pid]["qty"]:
                 cart[pid]["qty"] = max(get_stock(pid), 0)
@@ -3059,11 +3070,20 @@ def build_point_of_sale(pos_window):
             return
 
         if pid in cart:
-            cart[pid]["qty"] += units_to_deduct
+            # Already in cart — add display qty and stock units separately
+            cart[pid]["display_qty"]  += qty
+            cart[pid]["qty"]          += units_to_deduct
         else:
-            cart[pid] = {"name": name, "qty": units_to_deduct,
-                         "price": price, "unit_price": unit_price,
-                         "mode": mode, "upp": upp, "currency": prod_cur}
+            cart[pid] = {
+                "name":        name,
+                "qty":         units_to_deduct,   # actual stock units deducted
+                "display_qty": qty,               # packs/units shown to cashier
+                "price":       price,             # unit selling price (always USD base)
+                "unit_price":  unit_price,        # price per line item (pack or unit)
+                "mode":        mode,
+                "upp":         upp,
+                "currency":    prod_cur,
+            }
         # Auto-set sale currency to match the first product added
         if len(cart) == 1:
             sale_currency_var.set(prod_cur)
@@ -3073,9 +3093,9 @@ def build_point_of_sale(pos_window):
         remaining = stock - cart[pid]["qty"]
         if remaining <= LOW_STOCK_LEVEL:
             flash_var.set(
-                f"⚠  Only {remaining} of '{name}' will remain after this sale.")
+                f"⚠  Only {remaining:g} of '{name}' will remain after this sale.")
         else:
-            flash_var.set(f"✓  Added {qty} {'pack(s)' if mode=='pack' else 'unit(s)'} of {name}")
+            flash_var.set(f"✓  Added {qty:g} {'pack(s)' if mode=='pack' else 'unit(s)'} of {name}")
 
         quantity_entry.delete(0, "end")
         quantity_entry.insert(0, "1")
@@ -3102,22 +3122,28 @@ def build_point_of_sale(pos_window):
         pid = selected_cart_pid()
         if pid is None:
             return
-        item    = cart[pid]
-        new_qty = simpledialog.askinteger(
+        item = cart[pid]
+        mode = item.get("mode", "unit")
+        upp  = item.get("upp", 1)
+        label = "packs" if mode == "pack" and upp > 1 else "units"
+        new_qty = simpledialog.askfloat(
             "Change Quantity",
-            f"New quantity for '{item['name']}':",
+            f"New quantity for '{item['name']}' ({label}):",
             parent=pos_window,
-            initialvalue=item["qty"], minvalue=1, maxvalue=1000000
+            initialvalue=item["display_qty"], minvalue=0.001
         )
         if new_qty is None:
             return
+        new_qty = round(new_qty, 3)
+        new_stock_units = round(new_qty * upp, 3) if mode == "pack" else new_qty
         stock = get_stock(pid)
-        if new_qty > stock:
+        if new_stock_units > stock + 0.001:
             messagebox.showerror("Insufficient Stock",
-                                 f"Only {stock} units available.",
+                                 f"Only {stock:g} units available.",
                                  parent=pos_window)
             return
-        item["qty"] = new_qty
+        item["display_qty"] = new_qty
+        item["qty"]         = new_stock_units
         redraw_cart()
 
     def nudge(delta):
@@ -3127,18 +3153,23 @@ def build_point_of_sale(pos_window):
                                 parent=pos_window)
             return
         pid     = int(cart_table.item(sel[0], "values")[0])
-        new_qty = cart[pid]["qty"] + delta
-        if new_qty < 1:
+        item    = cart[pid]
+        mode    = item.get("mode", "unit")
+        upp     = item.get("upp", 1)
+        new_dqty = round(item["display_qty"] + delta, 3)
+        if new_dqty <= 0:
             cart.pop(pid, None)
-        elif new_qty > get_stock(pid):
-            flash_var.set(f"⚠  Only {get_stock(pid)} in stock.")
-            return
         else:
-            cart[pid]["qty"] = new_qty
+            new_stock = round(new_dqty * upp, 3) if mode == "pack" else new_dqty
+            if new_stock > get_stock(pid) + 0.001:
+                flash_var.set(f"⚠  Only {get_stock(pid):g} in stock.")
+                return
+            item["display_qty"] = new_dqty
+            item["qty"]         = new_stock
         redraw_cart()
-        for item in cart_table.get_children():
-            if int(cart_table.item(item, "values")[0]) == pid:
-                cart_table.selection_set(item)
+        for it in cart_table.get_children():
+            if int(cart_table.item(it, "values")[0]) == pid:
+                cart_table.selection_set(it)
 
     def clear_cart():
         if cart and messagebox.askyesno(
@@ -3298,8 +3329,9 @@ def build_point_of_sale(pos_window):
                 sale_id = cursor.lastrowid
 
                 for pid, item in cart.items():
-                    line_total = money(item["qty"] * item["price"])
-                    # Atomic stock decrement — use >= with small tolerance for float math
+                    # line_total = what the customer pays for this line
+                    line_total = money(item["display_qty"] * item["unit_price"])
+                    # Atomic stock decrement — deduct actual stock units
                     cursor.execute("""
                         UPDATE products SET quantity = ROUND(quantity - ?, 6),
                                            synced = 0
@@ -3315,12 +3347,15 @@ def build_point_of_sale(pos_window):
                              quantity, unit_price, line_total,
                              unit_cost, sell_mode, synced)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
-                    """, (sale_id, pid, item["name"], item["qty"],
-                          item["price"], line_total, costs[pid],
+                    """, (sale_id, pid, item["name"],
+                          item["display_qty"],   # quantity shown on receipt
+                          item["unit_price"],    # price per pack or per unit
+                          line_total,
+                          costs[pid],
                           item.get("mode", "unit")))
                     receipt_items.append(
-                        (item["name"], item["qty"],
-                         item["price"], line_total)
+                        (item["name"], item["display_qty"],
+                         item["unit_price"], line_total)
                     )
 
                 connection.commit()
