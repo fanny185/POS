@@ -1248,10 +1248,21 @@ def open_settings(parent=None):
             msg += f"\nLogin credentials updated."
         messagebox.showinfo("Settings saved", msg, parent=parent)
 
-    ttk.Button(btn_row, text="Save All", style="Success.TButton",
-               command=save).pack(side="left", padx=8)
-    ttk.Button(btn_row, text="Cancel",
-               command=win.destroy).pack(side="left", padx=8)
+    tk.Button(btn_row,
+              text="  ✓  Save All  ",
+              font=(FONT_FAMILY, 11, "bold"),
+              bg=CLR_GREEN, fg="white",
+              activebackground="#15803d", activeforeground="white",
+              relief="flat", bd=0, padx=10, pady=8,
+              cursor="hand2", command=save).pack(side="left", padx=8)
+
+    tk.Button(btn_row,
+              text="  ✕  Cancel  ",
+              font=(FONT_FAMILY, 11),
+              bg=CLR_BG, fg=CLR_MUTED,
+              activebackground=CLR_BORDER,
+              relief="flat", bd=1, padx=10, pady=8,
+              cursor="hand2", command=win.destroy).pack(side="left", padx=8)
 
     # ── Reset All Data ───────────────────────────────────────────────────
     ttk.Separator(win, orient="horizontal").pack(fill="x", padx=20, pady=(12, 0))
@@ -1865,22 +1876,45 @@ def open_product_form(parent, product=None):
 
     form = tk.Toplevel(parent)
     form.title("Edit Product" if editing else "Add New Product")
-    form.geometry("480x660")
-    form.resizable(False, False)
+    form.geometry("500x700")
+    form.resizable(True, True)
+    form.minsize(420, 560)
     form.transient(parent.winfo_toplevel())
     form.grab_set()
 
-    # Header bar
-    hdr = tk.Frame(form, bg=CLR_BLUE, pady=12)
-    hdr.pack(fill="x")
-    tk.Label(
-        hdr,
-        text="EDIT PRODUCT" if editing else "ADD NEW PRODUCT",
-        font=FONT_HEADING, bg=CLR_BLUE, fg="white"
-    ).pack()
+    # ── Header bar ────────────────────────────────────────────────────────
+    hdr = tk.Frame(form, bg=CLR_BLUE, pady=10)
+    hdr.pack(fill="x", side="top")
+    tk.Label(hdr,
+             text="EDIT PRODUCT" if editing else "ADD NEW PRODUCT",
+             font=FONT_HEADING, bg=CLR_BLUE, fg="white").pack()
 
-    body = ttk.Frame(form)
-    body.pack(fill="both", expand=True, padx=24, pady=8)
+    # ── Fixed Save / Cancel footer (always visible at bottom) ─────────────
+    footer = tk.Frame(form, bg=CLR_BG,
+                      highlightbackground=CLR_BORDER, highlightthickness=1)
+    footer.pack(fill="x", side="bottom", pady=0)
+
+    # Scrollable body
+    canvas = tk.Canvas(form, bg=CLR_BG, highlightthickness=0)
+    vsb    = ttk.Scrollbar(form, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=vsb.set)
+    vsb.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+
+    body = ttk.Frame(canvas)
+    body_window = canvas.create_window((0, 0), window=body, anchor="nw")
+
+    def _on_configure(event):
+        canvas.configure(scrollregion=canvas.bbox("all"))
+        canvas.itemconfig(body_window, width=canvas.winfo_width())
+
+    body.bind("<Configure>", _on_configure)
+    canvas.bind("<Configure>", lambda e: canvas.itemconfig(body_window, width=e.width))
+
+    def _on_mousewheel(event):
+        canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+    canvas.bind_all("<MouseWheel>", _on_mousewheel)
+
     body.columnconfigure(1, weight=1)
 
     name_var     = tk.StringVar()
@@ -2119,19 +2153,28 @@ def open_product_form(parent, product=None):
         if _SYNC_AVAILABLE:
             _sync.push_now()
 
-    sep = ttk.Separator(form, orient="horizontal")
-    sep.pack(fill="x", padx=24, pady=(4, 0))
+    # ── Save / Cancel in fixed footer ─────────────────────────────────────
+    btn_inner = tk.Frame(footer, bg=CLR_BG)
+    btn_inner.pack(pady=10)
 
-    btn_frame = ttk.Frame(form)
-    btn_frame.pack(pady=12)
-
-    ttk.Button(
-        btn_frame, text="Save Product",
-        style="Success.TButton", command=save_product
+    tk.Button(
+        btn_inner,
+        text="  ✓  Save Product  " if not editing else "  ✓  Save Changes  ",
+        font=(FONT_FAMILY, 11, "bold"),
+        bg=CLR_GREEN, fg="white",
+        activebackground="#15803d", activeforeground="white",
+        relief="flat", bd=0, padx=10, pady=8,
+        cursor="hand2",
+        command=save_product
     ).pack(side="left", padx=8)
 
-    ttk.Button(
-        btn_frame, text="Cancel",
+    tk.Button(
+        btn_inner, text="  ✕  Cancel  ",
+        font=(FONT_FAMILY, 11),
+        bg=CLR_BG, fg=CLR_MUTED,
+        activebackground=CLR_BORDER,
+        relief="flat", bd=1, padx=10, pady=8,
+        cursor="hand2",
         command=form.destroy
     ).pack(side="left", padx=8)
 
@@ -2304,13 +2347,24 @@ def open_restock_dialog(parent, product):
     sep = ttk.Separator(dialog, orient="horizontal")
     sep.pack(fill="x", padx=24, pady=(8, 0))
 
-    btn_frame = ttk.Frame(dialog)
-    btn_frame.pack(pady=12)
+    footer2 = tk.Frame(dialog, bg=CLR_BG)
+    footer2.pack(pady=12)
 
-    ttk.Button(btn_frame, text="Add Stock",
-               style="Success.TButton", command=save).pack(side="left", padx=8)
-    ttk.Button(btn_frame, text="Cancel",
-               command=dialog.destroy).pack(side="left", padx=8)
+    tk.Button(footer2,
+              text="  ✓  Add Stock  ",
+              font=(FONT_FAMILY, 11, "bold"),
+              bg=CLR_GREEN, fg="white",
+              activebackground="#15803d", activeforeground="white",
+              relief="flat", bd=0, padx=10, pady=8,
+              cursor="hand2", command=save).pack(side="left", padx=8)
+
+    tk.Button(footer2,
+              text="  ✕  Cancel  ",
+              font=(FONT_FAMILY, 11),
+              bg=CLR_BG, fg=CLR_MUTED,
+              activebackground=CLR_BORDER,
+              relief="flat", bd=1, padx=10, pady=8,
+              cursor="hand2", command=dialog.destroy).pack(side="left", padx=8)
 
     dialog.bind("<Return>", lambda event: save())
 
