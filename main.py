@@ -2918,6 +2918,8 @@ def build_point_of_sale(pos_window):
     cur_combo = ttk.Combobox(top_frame, textvariable=sale_currency_var,
                              values=CURRENCIES, state="readonly", width=5)
     cur_combo.grid(row=1, column=8, padx=4, pady=(0,8))
+    # Redraw cart whenever the sale currency changes
+    cur_combo.bind("<<ComboboxSelected>>", lambda e: redraw_cart())
 
     ttk.Button(
         top_frame, text="➕  Add to Cart", style="Accent.TButton",
@@ -2994,13 +2996,15 @@ def build_point_of_sale(pos_window):
     cart         = {}
     all_products = []
     product_data = {}
+    _cart_total_usd = [0.0]   # mutable container so redraw_cart can update it
 
     def cart_total():
-        """Total in base currency (USD). Uses unit_price × display_qty per line."""
-        return money(sum(
-            money(item["display_qty"] * item["unit_price"])
-            for item in cart.values()
-        ))
+        """Total in USD. Updated by redraw_cart after every currency conversion."""
+        return _cart_total_usd[0] if _cart_total_usd[0] > 0 else money(
+            sum(item["display_qty"] * item["unit_price"]
+                / get_exchange_rates().get(item.get("currency","USD"), 1.0)
+                for item in cart.values())
+        )
 
     def label_for(row):
         pid, name, stock, price, upp, psp, cur = (
@@ -3038,32 +3042,36 @@ def build_point_of_sale(pos_window):
 
     def redraw_cart():
         clear_table(cart_table)
-        cur = sale_currency_var.get()
-        rate = get_exchange_rates().get(cur, 1.0)
+        sale_cur  = sale_currency_var.get()
+        rates     = get_exchange_rates()
+        sale_rate = rates.get(sale_cur, 1.0)   # units of sale_cur per 1 USD
+
+        grand_usd = 0.0
         for pid, item in cart.items():
-            # Display price and total in selected currency
-            display_price = money(item["unit_price"] * rate)
-            display_total = money(item["display_qty"] * item["unit_price"] * rate)
-            qty_str = f"{item['display_qty']:g}"
-            mode_str = "Pack" if item.get("mode") == "pack" else "Unit"
-            cart_table.insert(
-                "", "end",
-                values=(
-                    pid, item["name"],
-                    mode_str,
-                    qty_str,
-                    fmt_currency(display_price, cur),
-                    fmt_currency(display_total, cur),
-                )
-            )
+            prod_cur  = item.get("currency", "USD")
+            prod_rate = rates.get(prod_cur, 1.0)   # units of prod_cur per 1 USD
+            # Convert: prod price → USD → sale currency
+            unit_usd  = item["unit_price"] / prod_rate
+            unit_disp = money(unit_usd * sale_rate)
+            line_disp = money(item["display_qty"] * unit_usd * sale_rate)
+            grand_usd += item["display_qty"] * unit_usd
+
+            cart_table.insert("", "end", values=(
+                pid, item["name"],
+                "Pack" if item.get("mode") == "pack" else "Unit",
+                f"{item['display_qty']:g}",
+                fmt_currency(unit_disp, sale_cur),
+                fmt_currency(line_disp, sale_cur),
+            ))
+
+        _cart_total_usd[0] = money(grand_usd)
         lines = len(cart)
         units = sum(item["display_qty"] for item in cart.values())
-        total_usd = cart_total()
-        total_display = money(total_usd * rate)
+        total_disp = money(grand_usd * sale_rate)
         if cart:
             total_var.set(
                 f"  {lines} line(s)   {units:g} item(s)   "
-                f"Total:  {fmt_currency(total_display, cur)}"
+                f"Total:  {fmt_currency(total_disp, sale_cur)}"
             )
         else:
             total_var.set("  Cart is empty")
@@ -3261,9 +3269,9 @@ def build_point_of_sale(pos_window):
                                  parent=pos_window)
             return
 
-        total_usd = cart_total()
-        cur       = sale_currency_var.get()
-        rate      = get_exchange_rates().get(cur, 1.0)
+        total_usd  = cart_total()
+        cur        = sale_currency_var.get()
+        rate       = get_exchange_rates().get(cur, 1.0)
         total_disp = money(total_usd * rate)   # displayed in chosen currency
 
         pw = tk.Toplevel(pos_window)
@@ -3403,9 +3411,12 @@ def build_point_of_sale(pos_window):
                 sale_id = cursor.lastrowid
 
                 for pid, item in cart.items():
-                    # line_total = what the customer pays for this line
-                    line_total = money(item["display_qty"] * item["unit_price"])
-                    # Atomic stock decrement — deduct actual stock units
+                    prod_cur  = item.get("currency", "USD")
+                    prod_rate = get_exchange_rates().get(prod_cur, 1.0)
+                    # unit_price is in product's currency — convert to USD for storage
+                    unit_price_usd = item["unit_price"] / prod_rate
+                    line_total_usd = money(item["display_qty"] * unit_price_usd)
+                    # Atomic stock decrement
                     cursor.execute("""
                         UPDATE products SET quantity = ROUND(quantity - ?, 6),
                                            synced = 0
@@ -3422,15 +3433,18 @@ def build_point_of_sale(pos_window):
                              unit_cost, sell_mode, synced)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
                     """, (sale_id, pid, item["name"],
-                          item["display_qty"],   # quantity shown on receipt
-                          item["unit_price"],    # price per pack or per unit
-                          line_total,
+                          item["display_qty"],
+                          unit_price_usd,     # always stored in USD
+                          line_total_usd,
                           costs[pid],
                           item.get("mode", "unit")))
-                    receipt_items.append(
-                        (item["name"], item["display_qty"],
-                         item["unit_price"], line_total)
-                    )
+                    # Receipt shows price in the sale currency
+                    receipt_items.append((
+                        item["name"],
+                        item["display_qty"],
+                        money(item["unit_price"] / prod_rate * rate),  # sale currency
+                        money(item["display_qty"] * item["unit_price"] / prod_rate * rate),
+                    ))
 
                 connection.commit()
                 if _SYNC_AVAILABLE:
