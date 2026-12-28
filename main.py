@@ -2200,8 +2200,9 @@ def open_restock_dialog(parent, product):
 
     dialog = tk.Toplevel(parent)
     dialog.title("Restock Product")
-    dialog.geometry("440x400")
-    dialog.resizable(False, False)
+    dialog.geometry("460x480")
+    dialog.resizable(True, True)
+    dialog.minsize(380, 400)
     dialog.transient(parent.winfo_toplevel())
     dialog.grab_set()
 
@@ -2356,13 +2357,17 @@ def open_restock_dialog(parent, product):
         if _SYNC_AVAILABLE:
             _sync.push_now()
 
-    sep = ttk.Separator(dialog, orient="horizontal")
-    sep.pack(fill="x", padx=24, pady=(8, 0))
+    # ── Fixed footer — always visible ─────────────────────────────────
+    r_sep = ttk.Separator(dialog, orient="horizontal")
+    r_sep.pack(fill="x", side="bottom")
 
-    footer2 = tk.Frame(dialog, bg=CLR_BG)
-    footer2.pack(pady=12)
+    r_footer = tk.Frame(dialog, bg=CLR_BG,
+                        highlightbackground=CLR_BORDER, highlightthickness=1)
+    r_footer.pack(fill="x", side="bottom")
+    r_inner = tk.Frame(r_footer, bg=CLR_BG)
+    r_inner.pack(pady=10)
 
-    tk.Button(footer2,
+    tk.Button(r_inner,
               text="  ✓  Add Stock  ",
               font=(FONT_FAMILY, 11, "bold"),
               bg=CLR_GREEN, fg="white",
@@ -2370,7 +2375,7 @@ def open_restock_dialog(parent, product):
               relief="flat", bd=0, padx=10, pady=8,
               cursor="hand2", command=save).pack(side="left", padx=8)
 
-    tk.Button(footer2,
+    tk.Button(r_inner,
               text="  ✕  Cancel  ",
               font=(FONT_FAMILY, 11),
               bg=CLR_BG, fg=CLR_MUTED,
@@ -2696,8 +2701,9 @@ def build_inventory(window):
 
         bw = tk.Toplevel(window)
         bw.title(f"Record Breakage — {name}")
-        bw.geometry("400x300")
-        bw.resizable(False, False)
+        bw.geometry("420x360")
+        bw.resizable(True, False)
+        bw.minsize(360, 320)
         bw.transient(window.winfo_toplevel())
         bw.grab_set()
 
@@ -3469,12 +3475,18 @@ def build_point_of_sale(pos_window):
 
         ttk.Separator(pw, orient="horizontal").pack(fill="x", padx=24, pady=4)
 
-        ctrl_row = ttk.Frame(pw)
+        ctrl_row = tk.Frame(pw, bg=CLR_BG)
         ctrl_row.pack(pady=2)
-        ttk.Button(ctrl_row, text="Exact Amount",
-                   command=exact_amount).pack(side="left", padx=6)
-        ttk.Button(ctrl_row, text="Calculate Change",
-                   command=calculate_change).pack(side="left", padx=6)
+        tk.Button(ctrl_row, text="  Exact Amount  ",
+                  font=(FONT_FAMILY, 10), bg=CLR_BG, fg=CLR_DARK,
+                  activebackground=CLR_BORDER, relief="flat", bd=1,
+                  padx=8, pady=6, cursor="hand2",
+                  command=exact_amount).pack(side="left", padx=6)
+        tk.Button(ctrl_row, text="  Calculate Change  ",
+                  font=(FONT_FAMILY, 10), bg=CLR_BG, fg=CLR_DARK,
+                  activebackground=CLR_BORDER, relief="flat", bd=1,
+                  padx=8, pady=6, cursor="hand2",
+                  command=calculate_change).pack(side="left", padx=6)
 
         tk.Button(
             pw, text="  ✅  COMPLETE SALE  ",
