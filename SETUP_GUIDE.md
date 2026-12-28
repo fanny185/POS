@@ -131,9 +131,21 @@ CREATE TABLE IF NOT EXISTS sale_items (
   sale_id      BIGINT NOT NULL REFERENCES sales(sale_id),
   product_id   BIGINT NOT NULL,
   product_name TEXT NOT NULL,
-  quantity     INTEGER NOT NULL,
+  quantity     NUMERIC(10,3) NOT NULL,
   unit_price   NUMERIC(10,2) NOT NULL,
   line_total   NUMERIC(10,2) NOT NULL,
-  unit_cost    NUMERIC(10,6)
+  unit_cost    NUMERIC(10,6),
+  sell_mode    TEXT NOT NULL DEFAULT 'unit',
+  currency     TEXT NOT NULL DEFAULT 'USD',
+  exchange_rate NUMERIC(12,4) NOT NULL DEFAULT 1.0
+);
+
+CREATE TABLE IF NOT EXISTS breakages (
+  breakage_id  BIGSERIAL PRIMARY KEY,
+  product_id   BIGINT NOT NULL,
+  product_name TEXT NOT NULL,
+  quantity     NUMERIC(10,3) NOT NULL,
+  reason       TEXT,
+  broken_at    TEXT NOT NULL
 );
 ```

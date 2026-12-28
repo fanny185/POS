@@ -106,7 +106,7 @@ def _ensure_sync_columns():
             breakage_id  INTEGER PRIMARY KEY AUTOINCREMENT,
             product_id   INTEGER NOT NULL,
             product_name TEXT NOT NULL,
-            quantity     INTEGER NOT NULL,
+            quantity     REAL NOT NULL,
             reason       TEXT,
             broken_at    TEXT NOT NULL,
             synced       INTEGER NOT NULL DEFAULT 0
@@ -391,6 +391,26 @@ def _push(conn):
         )
         conn.commit()
         pushed += len(items)
+
+    # ---- breakages ----
+    try:
+        cur.execute("""
+            SELECT breakage_id, product_id, product_name,
+                   quantity, reason, broken_at
+            FROM breakages WHERE synced = 0
+        """)
+        breakages = [dict(r) for r in cur.fetchall()]
+        if breakages:
+            _upsert("breakages", breakages)
+            ids = [b["breakage_id"] for b in breakages]
+            cur.executemany(
+                "UPDATE breakages SET synced=1 WHERE breakage_id=?",
+                [(i,) for i in ids]
+            )
+            conn.commit()
+            pushed += len(breakages)
+    except Exception:
+        pass   # breakages table may not exist on older installs
 
     # ---- deleted products ----
     try:

@@ -84,8 +84,8 @@
 <!-- Summary strip -->
 <div class="summary">
   <span>{{ rows|length }} sale{{ 's' if rows|length!=1 }}</span>
-  <span>Revenue: <span class="green">{{ fm(total_rev) }}</span></span>
-  <span>Profit: <span class="{{ 'green' if total_prof>=0 else 'red' }}">{{ fm(total_prof) }}</span></span>
+  <span>Revenue: <span class="green">{{ fmc(total_rev) }}</span></span>
+  <span>Profit: <span class="{{ 'green' if total_prof>=0 else 'red' }}">{{ fmc(total_prof) }}</span></span>
   <span style="color:var(--muted)">{{ dfrom }}{% if dfrom != dto %} → {{ dto }}{% endif %}</span>
 </div>
 
@@ -124,7 +124,7 @@
         <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
           {{ r.summary or '—' }}</td>
         <td class="tr">{{ r.item_count }}</td>
-        <td class="tr"><strong>{{ fm(r.total_amount) }}</strong></td>
+        <td class="tr"><strong>{{ fmc(r.total_amount) }}</strong></td>
         <td class="tr {{ '' if r.status=='voided' else ('green' if r.profit and r.profit>=0 else 'red') }}">
           {{ '—' if r.status=='voided' else fm(r.profit) }}</td>
         <td class="tc">
@@ -150,9 +150,9 @@
       {% else %}<span class="badge b-green">✓ Completed</span>{% endif %}
     </h3>
     <span class="pay">
-      Total: <strong>{{ fm(sel_sale.total_amount) }}</strong>
-      &nbsp;|&nbsp; Received: {{ fm(sel_sale.amount_received) }}
-      &nbsp;|&nbsp; Change: {{ fm(sel_sale.change_given) }}
+      Total: <strong>{{ fmc(sel_sale.total_amount) }}</strong>
+      &nbsp;|&nbsp; Received: {{ fmc(sel_sale.amount_received) }}
+      &nbsp;|&nbsp; Change: {{ fmc(sel_sale.change_given) }}
       {% if sel_sale.status=='voided' and sel_sale.voided_at %}
         &nbsp;|&nbsp; Reversed {{ sel_sale.voided_at }}:
         {{ sel_sale.void_reason or 'no reason given' }}
@@ -171,24 +171,24 @@
       <tr>
         <td>{{ it.product_name }}</td>
         <td class="tr">{{ it.quantity }}</td>
-        <td class="tr">{{ fm(it.unit_price) }}</td>
-        <td class="tr"><strong>{{ fm(it.line_total) }}</strong></td>
+        <td class="tr">{{ fmc(it.unit_price) }}</td>
+        <td class="tr"><strong>{{ fmc(it.line_total) }}</strong></td>
         <td class="tr {{ 'green' if lp is not none and lp>=0 else 'red' if lp is not none else '' }}">
-          {{ fm(lp) if lp is not none else '—' }}</td>
+          {{ fmc(lp) if lp is not none else '—' }}</td>
       </tr>
       {% endfor %}
       </tbody>
       <tfoot>
         <tr>
           <td colspan="3" class="tr">TOTAL</td>
-          <td class="tr">{{ fm(sel_sale.total_amount) }}</td>
+          <td class="tr">{{ fmc(sel_sale.total_amount) }}</td>
           <td class="tr">
             {% set tp = namespace(v=0,all=true) %}
             {% for it in sel_items %}
               {% if it.unit_cost is not none %}{% set tp.v = tp.v + it.line_total - it.quantity*it.unit_cost %}
               {% else %}{% set tp.all = false %}{% endif %}
             {% endfor %}
-            <span class="{{ 'green' if tp.v>=0 else 'red' }}">{{ fm(tp.v) }}{{ '' if tp.all else '*' }}</span>
+            <span class="{{ 'green' if tp.v>=0 else 'red' }}">{{ fmc(tp.v) }}{{ '' if tp.all else '*' }}</span>
           </td>
         </tr>
       </tfoot>

@@ -152,9 +152,9 @@
         <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.82rem">
           {{ r.summary or '—' }}</td>
         <td class="tr">{{ r.item_count }}</td>
-        <td class="tr"><strong>{{ fm(r.total_amount) }}</strong></td>
+        <td class="tr"><strong>{{ fmc(r.total_amount) }}</strong></td>
         <td class="tr {{ 'green' if r.profit and r.profit>=0 else 'red' if r.profit is not none else '' }}">
-          {{ fm(r.profit) if r.profit is not none else '—' }}</td>
+          {{ fmc(r.profit) if r.profit is not none else '—' }}</td>
         <td class="tc" style="white-space:nowrap">
           <a href="{{ url_for('sale_reverse', sale_id=r.sale_id) }}"
              class="btn btn-sm"
@@ -201,7 +201,7 @@
         <td>{{ r.date }}</td><td>{{ r.time }}</td>
         <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.82rem">
           {{ r.summary or '—' }}</td>
-        <td class="tr"><strong>{{ fm(r.total_amount) }}</strong></td>
+        <td class="tr"><strong>{{ fmc(r.total_amount) }}</strong></td>
         <td style="font-size:.82rem">{{ r.voided_at[:16] if r.voided_at else '—' }}</td>
         <td style="font-size:.82rem;color:var(--muted)">{{ r.void_reason or '—' }}</td>
         <td class="tc">
@@ -261,7 +261,7 @@
     {% set peak    = peak_v if peak_v > 0 else 1 %}
     <div class="bars" style="height:150px;gap:3px">
       {% for pt in trend %}
-      <div class="bar-col" title="{{ pt.period }}: {{ fm(pt.rev) }}">
+      <div class="bar-col" title="{{ pt.period }}: {{ fmc(pt.rev) }}">
         <div class="bar-num" style="font-size:.65rem">
           {% if pt.rev %}
             {{ (pt.rev/1000)|round(1)|string + 'k' if pt.rev>=1000 else fm(pt.rev) }}
@@ -317,10 +317,10 @@
       <tr class="{{ 'red' if is_loss else '' }}">
         <td><strong>{{ r.period }}</strong></td>
         <td class="tr">{{ r.sales_cnt }}</td>
-        <td class="tr">{{ fm(r.rev) }}</td>
-        <td class="tr">{{ fm(r.cost) if r.cost is not none else '—' }}</td>
+        <td class="tr">{{ fmc(r.rev) }}</td>
+        <td class="tr">{{ fmc(r.cost) if r.cost is not none else '—' }}</td>
         <td class="tr {{ 'green' if r.profit and r.profit>=0 else 'red' if r.profit is not none else '' }}">
-          <strong>{{ fm(r.profit) if r.profit is not none else '—' }}</strong>
+          <strong>{{ fmc(r.profit) if r.profit is not none else '—' }}</strong>
         </td>
         <td class="tr">{{ r.margin }}</td>
         <td style="font-size:.8rem;color:var(--muted);max-width:240px;
@@ -361,10 +361,10 @@
         </td>
         <td><strong>{{ r.name }}</strong></td>
         <td class="tr">{{ r.units }}</td>
-        <td class="tr">{{ fm(r.rev) }}</td>
+        <td class="tr">{{ fmc(r.rev) }}</td>
         <td class="tr">{{ r.share }}</td>
         <td class="tr {{ 'green' if r.profit and r.profit>=0 else 'red' if r.profit is not none else '' }}">
-          {{ fm(r.profit) if r.profit is not none else '—' }}
+          {{ fmc(r.profit) if r.profit is not none else '—' }}
         </td>
       </tr>
       {% endfor %}
@@ -404,7 +404,7 @@
         {% set is_peak = d.avg_rev == dow_peak_avg and d.avg_rev > 0 %}
         <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
           <div style="font-size:.68rem;font-weight:700;color:var(--text-soft);text-align:center">
-            {{ fm(d.avg_rev) if d.avg_rev else '' }}
+            {{ fmc(d.avg_rev) if d.avg_rev else '' }}
           </div>
           <div style="width:100%;height:{{ pct }}%;
                       background:{{ 'var(--blue)' if is_peak else 'color-mix(in srgb,var(--blue) 55%,var(--card))' }};
@@ -434,7 +434,7 @@
         {% set is_peak = d.rev == dow_peak and d.rev > 0 %}
         <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
           <div style="font-size:.68rem;font-weight:700;color:var(--text-soft);text-align:center">
-            {{ fm(d.rev) if d.rev else '' }}
+            {{ fmc(d.rev) if d.rev else '' }}
           </div>
           <div style="width:100%;height:{{ pct }}%;
                       background:{{ 'var(--blue)' if is_peak else 'color-mix(in srgb,var(--blue) 55%,var(--card))' }};
@@ -460,7 +460,7 @@
         {% set pct = [(d.avg_rev / dow_peak_avg_period * 100)|int, 2]|max if dow_peak_avg_period else 2 %}
         {% set is_peak = d.avg_rev == dow_peak_avg_period and d.avg_rev > 0 %}
         <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
-          <div style="font-size:.68rem;font-weight:700;color:var(--text-soft);text-align:center">{{ fm(d.avg_rev) if d.avg_rev else '' }}</div>
+          <div style="font-size:.68rem;font-weight:700;color:var(--text-soft);text-align:center">{{ fmc(d.avg_rev) if d.avg_rev else '' }}</div>
           <div style="width:100%;height:{{ pct }}%;background:{{ 'var(--blue)' if is_peak else 'color-mix(in srgb,var(--blue) 55%,var(--card))' }};border-radius:5px 5px 0 0;min-height:4px"></div>
           <div style="font-size:.82rem;font-weight:800;color:{{ 'var(--blue)' if is_peak else 'var(--text)' }}">{{ d.label }}</div>
           <div style="font-size:.7rem;color:var(--muted)">{{ '%.1f'|format(d.avg_cnt) }}/day</div>
@@ -474,7 +474,7 @@
         {% set pct = [(d.rev / dow_peak_period * 100)|int, 2]|max if dow_peak_period else 2 %}
         {% set is_peak = d.rev == dow_peak_period and d.rev > 0 %}
         <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
-          <div style="font-size:.68rem;font-weight:700;color:var(--text-soft);text-align:center">{{ fm(d.rev) if d.rev else '' }}</div>
+          <div style="font-size:.68rem;font-weight:700;color:var(--text-soft);text-align:center">{{ fmc(d.rev) if d.rev else '' }}</div>
           <div style="width:100%;height:{{ pct }}%;background:{{ 'var(--blue)' if is_peak else 'color-mix(in srgb,var(--blue) 55%,var(--card))' }};border-radius:5px 5px 0 0;min-height:4px"></div>
           <div style="font-size:.82rem;font-weight:800;color:{{ 'var(--blue)' if is_peak else 'var(--text)' }}">{{ d.label }}</div>
           <div style="font-size:.7rem;color:var(--muted)">{{ d.cnt }} sales</div>
@@ -521,9 +521,9 @@
           </td>
           <td class="tr">{{ d.days if d.cnt else '—' }}</td>
           <td class="tr">{{ d.cnt }}</td>
-          <td class="tr"><strong>{{ fm(d.rev) if d.cnt else '—' }}</strong></td>
+          <td class="tr"><strong>{{ fmc(d.rev) if d.cnt else '—' }}</strong></td>
           <td class="tr" style="{{ 'color:var(--blue);font-weight:700' if is_best else '' }}">
-            {{ fm(d.avg_rev) if d.cnt else '—' }}
+            {{ fmc(d.avg_rev) if d.cnt else '—' }}
           </td>
           <td class="tr">{{ '%.1f'|format(d.avg_cnt) if d.cnt else '—' }}</td>
           <td class="tr">
@@ -546,8 +546,8 @@
             <td><strong>Overall</strong></td>
             <td class="tr">—</td>
             <td class="tr"><strong>{{ total_cnt_dow.v }}</strong></td>
-            <td class="tr"><strong>{{ fm(total_rev_dow.v) }}</strong></td>
-            <td class="tr"><strong>{{ fm(total_rev_dow.v / total_cnt_dow.v) if total_cnt_dow.v else '—' }}</strong></td>
+            <td class="tr"><strong>{{ fmc(total_rev_dow.v) }}</strong></td>
+            <td class="tr"><strong>{{ fmc(total_rev_dow.v / total_cnt_dow.v) if total_cnt_dow.v else '—' }}</strong></td>
             <td class="tr">—</td>
             <td class="tr"><strong>100%</strong></td>
           </tr>

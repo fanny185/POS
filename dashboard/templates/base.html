@@ -259,6 +259,7 @@ input:focus,select:focus,textarea:focus{
   <a href="{{ url_for('sales') }}"     class="{{ 'on' if request.endpoint=='sales' }}">🧾 Sales</a>
   <a href="{{ url_for('reports') }}"   class="{{ 'on' if request.endpoint=='reports' }}">📈 Reports</a>
   <a href="{{ url_for('inventory') }}" class="{{ 'on' if request.endpoint=='inventory' }}">📦 Inventory</a>
+  <a href="{{ url_for('breakages') }}" class="{{ 'on' if request.endpoint=='breakages' }}">🔴 Breakages</a>
   <div class="nav-right">
     <button class="theme-toggle" id="theme-btn" onclick="toggleTheme()" title="Switch theme">
       🌙 Dark

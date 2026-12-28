@@ -23,9 +23,36 @@ _SECRET_KEY   = os.environ.get("DASHBOARD_SECRET_KEY", config.DASHBOARD_SECRET_K
 
 app = Flask(__name__)
 app.secret_key = _SECRET_KEY
+
+# Make fmc (money with currency symbol) available in every template
+@app.context_processor
+def inject_fmc():
+    return {"fmc": fmc, "base_currency": _get_base_currency()}
 DASHBOARD_USERNAME = os.environ.get("DASHBOARD_USERNAME", config.DASHBOARD_USERNAME)
 DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", config.DASHBOARD_PASSWORD)
 LOW_STOCK = config.LOW_STOCK_THRESHOLD
+
+# ── Currency helpers ──────────────────────────────────────────────────────────
+_CURRENCY_SYMBOLS = {"USD": "USD", "ZWG": "ZWG", "ZAR": "R"}
+
+def _get_base_currency():
+    """Read base currency from the local settings table."""
+    try:
+        c = _conn()
+        row = c.execute("SELECT value FROM settings WHERE key='base_currency'").fetchone()
+        c.close()
+        return row[0] if row else "USD"
+    except Exception:
+        return "USD"
+
+def fmc(v, currency=None):
+    """Format money with currency symbol using the shop's base currency."""
+    if v is None: return "—"
+    try:
+        cur = currency or _get_base_currency()
+        sym = _CURRENCY_SYMBOLS.get(cur, cur)
+        return f"{sym} {float(v):,.2f}"
+    except: return "—"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # On Render there is no local pos.db — use a temp one just for the session.
@@ -128,7 +155,7 @@ def _ensure_schema():
             breakage_id  INTEGER PRIMARY KEY AUTOINCREMENT,
             product_id   INTEGER NOT NULL,
             product_name TEXT NOT NULL,
-            quantity     INTEGER NOT NULL,
+            quantity     REAL NOT NULL,
             reason       TEXT,
             broken_at    TEXT NOT NULL,
             synced       INTEGER NOT NULL DEFAULT 0
@@ -312,6 +339,27 @@ def sync_cloud_to_local():
         c.commit()
         c.close()
         _sync_cache_ts = time.time()
+
+        # ── breakages (pull from Supabase) ────────────────────────────────
+        try:
+            c2 = _conn()
+            for b in _sb_all("breakages", {"select": "*", "order": "breakage_id.asc"}):
+                c2.execute("""
+                    INSERT INTO breakages
+                        (breakage_id, product_id, product_name,
+                         quantity, reason, broken_at, synced)
+                    VALUES (?,?,?,?,?,?,1)
+                    ON CONFLICT(breakage_id) DO UPDATE SET
+                        quantity     = excluded.quantity,
+                        reason       = excluded.reason,
+                        broken_at    = excluded.broken_at,
+                        synced       = 1
+                """, (b["breakage_id"], b["product_id"], b["product_name"],
+                      b["quantity"], b.get("reason"), b["broken_at"]))
+            c2.commit()
+            c2.close()
+        except Exception:
+            pass
 
     except Exception:
         try: c.close()
@@ -1028,6 +1076,22 @@ def sale_delete_range():
         flash(f"✓ {len(ids)} sale(s) deleted ({dfrom} → {dto})."+(" Stock returned." if restore else ""),"success")
     except Exception as e: flash(f"Delete failed: {e}","error")
     return redirect(url_for("reports",**{"from":dfrom,"to":dto}))
+
+
+# ── Breakages ──────────────────────────────────────────────────────────────────
+@app.route("/breakages")
+@login_required
+def breakages():
+    sync_cloud_to_local()
+    rows = q("""
+        SELECT breakage_id, product_name, quantity, reason, broken_at
+        FROM breakages
+        ORDER BY broken_at DESC
+    """)
+    total_broken = sum(r["quantity"] for r in rows)
+    return render_template("breakages.html",
+        rows=rows, total_broken=total_broken,
+        cloud=cloud_status())
 
 
 # ── API status + force sync ───────────────────────────────────────────────────

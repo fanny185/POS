@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Breakages – POS New{% endblock %}
+{% block content %}
+
+<div class="h1">🔴 Breakages &amp; Write-offs
+  <small>All recorded stock losses</small>
+</div>
+
+<div class="summary">
+  <span>{{ rows|length }} record{{ 's' if rows|length!=1 }}</span>
+  <span>Total units written off: <strong style="color:var(--red)">{{ total_broken }}</strong></span>
+  <span style="margin-left:auto;font-size:.78rem;color:var(--muted)">
+    {{ '🟢 Cloud' if cloud=='online' else '🟡 Local' }}
+  </span>
+</div>
+
+<div class="card">
+  <div class="card-hdr">
+    <h2>Breakage Log</h2>
+    <span class="badge {{ 'b-green' if cloud=='online' else 'b-amber' }}">
+      {{ '🟢 Synced' if cloud=='online' else '🟡 Local only' }}
+    </span>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Product</th>
+          <th class="tr">Qty Written Off</th>
+          <th>Reason</th>
+          <th>Date &amp; Time</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% if not rows %}
+        <tr><td colspan="5" class="tc" style="padding:28px;color:var(--muted)">
+          No breakages recorded yet.</td></tr>
+      {% endif %}
+      {% for r in rows %}
+      <tr>
+        <td class="mono">{{ r.breakage_id }}</td>
+        <td><strong>{{ r.product_name }}</strong></td>
+        <td class="tr" style="color:var(--red);font-weight:700">
+          {{ r.quantity }}
+        </td>
+        <td style="color:var(--muted);font-size:.88rem">
+          {{ r.reason or '—' }}
+        </td>
+        <td style="font-size:.85rem">{{ r.broken_at[:16] if r.broken_at else '—' }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+      {% if rows %}
+      <tfoot>
+        <tr>
+          <td colspan="2"><strong>Total</strong></td>
+          <td class="tr" style="color:var(--red);font-weight:700">
+            <strong>{{ total_broken }}</strong>
+          </td>
+          <td colspan="2"></td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</div>
+
+{% endblock %}

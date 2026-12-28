@@ -51,7 +51,7 @@
       <div>
         <div class="stat-lbl">Pack Cost</div>
         <div style="font-size:1.6rem;font-weight:800;color:var(--text)">
-          {{ fm(prod.ordering_price) if prod.ordering_price is not none else '—' }}
+          {{ fmc(prod.ordering_price) if prod.ordering_price is not none else '—' }}
         </div>
         <div class="stat-sub">per pack</div>
       </div>
@@ -107,7 +107,7 @@
              placeholder="Leave blank to keep current price" class="rf-sm-input"
              oninput="updateBlend()"/>
       <div style="font-size:.78rem;color:var(--muted);margin-top:5px">
-        Current: <strong>{{ fm(prod.ordering_price) if prod.ordering_price is not none else '—' }}</strong> per pack.
+        Current: <strong>{{ fmc(prod.ordering_price) if prod.ordering_price is not none else '—' }}</strong> per pack.
         Only update if your supplier changed their price.
       </div>
       <!-- Weighted average preview -->

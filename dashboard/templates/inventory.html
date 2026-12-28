@@ -40,14 +40,14 @@
   <div class="kpi">
     <div class="kpi-bar" style="background:#7c3aed"></div>
     <div class="kpi-head"><span class="kpi-icon">💰</span><span class="kpi-lbl">Stock Value (Cost)</span></div>
-    <div class="kpi-val">{{ fm(s_cost) }}</div>
+    <div class="kpi-val">{{ fmc(s_cost) }}</div>
     <div class="kpi-sub muted">total cost of all stock</div>
   </div>
 
   <div class="kpi">
     <div class="kpi-bar" style="background:{{ '#16a34a' if potential>=0 else '#dc2626' }}"></div>
     <div class="kpi-head"><span class="kpi-icon">📈</span><span class="kpi-lbl">Potential Profit</span></div>
-    <div class="kpi-val {{ 'green' if potential>=0 else 'red' }}">{{ fm(potential) }}</div>
+    <div class="kpi-val {{ 'green' if potential>=0 else 'red' }}">{{ fmc(potential) }}</div>
     <div class="kpi-sub muted">if all sells at list price</div>
   </div>
 
@@ -146,12 +146,12 @@ function manualSync(btn) {
           </strong>
         </td>
         <td class="tr">{{ r.units_per_pack or 1 }}</td>
-        <td class="tr">{{ fm(r.ordering_price) if r.ordering_price is not none else '—' }}</td>
-        <td class="tr">{{ fm(r.unit_cost) if r.unit_cost is not none else '—' }}</td>
-        <td class="tr">{{ fm(r.selling_price) }}</td>
-        <td class="tr">{{ fm(r.pack_selling_price) if r.pack_selling_price is not none else '—' }}</td>
+        <td class="tr">{{ fmc(r.ordering_price) if r.ordering_price is not none else '—' }}</td>
+        <td class="tr">{{ fmc(r.unit_cost) if r.unit_cost is not none else '—' }}</td>
+        <td class="tr">{{ fmc(r.selling_price) }}</td>
+        <td class="tr">{{ fmc(r.pack_selling_price) if r.pack_selling_price is not none else '—' }}</td>
         <td class="tr {{ 'red' if is_loss else '' }}">
-          {{ fm(r.unit_profit) if r.unit_profit is not none else '—' }}</td>
+          {{ fmc(r.unit_profit) if r.unit_profit is not none else '—' }}</td>
         <td class="tr {{ 'red' if is_loss else '' }}">{{ r.margin }}</td>
         <td class="tc">
           {% if is_out %}<span class="badge b-red">🔴 Out of stock</span>

@@ -38,7 +38,7 @@
   <div class="kpi">
     <div class="kpi-bar" style="background:#2563eb"></div>
     <div class="kpi-head"><span class="kpi-icon">💰</span><span class="kpi-lbl">Today's Sales</span></div>
-    <div class="kpi-val">{{ fm(td.rev) }}</div>
+    <div class="kpi-val">{{ fmc(td.rev) }}</div>
     {% set txt,cls = vs_text(td.rev, yd.rev, 'yesterday') %}
     <div class="kpi-sub {{ cls }}">{{ txt }}</div>
   </div>
@@ -46,7 +46,7 @@
   <div class="kpi">
     <div class="kpi-bar" style="background:{{ '#16a34a' if td.profit >= 0 else '#dc2626' }}"></div>
     <div class="kpi-head"><span class="kpi-icon">📈</span><span class="kpi-lbl">Today's Profit</span></div>
-    <div class="kpi-val {{ 'green' if td.profit >= 0 else 'red' }}">{{ fm(td.profit) }}</div>
+    <div class="kpi-val {{ 'green' if td.profit >= 0 else 'red' }}">{{ fmc(td.profit) }}</div>
     {% set txt,cls = vs_text(td.profit, yd.profit, 'yesterday') %}
     <div class="kpi-sub {{ cls }}">{{ txt }}</div>
   </div>
@@ -62,14 +62,14 @@
   <div class="kpi">
     <div class="kpi-bar" style="background:#7c3aed"></div>
     <div class="kpi-head"><span class="kpi-icon">📅</span><span class="kpi-lbl">Last 7 Days</span></div>
-    <div class="kpi-val">{{ fm(wk.rev) }}</div>
+    <div class="kpi-val">{{ fmc(wk.rev) }}</div>
     <div class="kpi-sub muted">{{ wk.cnt }} sales</div>
   </div>
 
   <div class="kpi">
     <div class="kpi-bar" style="background:#0f766e"></div>
     <div class="kpi-head"><span class="kpi-icon">💰</span><span class="kpi-lbl">Stock Value</span></div>
-    <div class="kpi-val">{{ fm(stock_cost) }}</div>
+    <div class="kpi-val">{{ fmc(stock_cost) }}</div>
     <div class="kpi-sub muted">{{ total_prods }} products at cost</div>
   </div>
 
@@ -101,7 +101,7 @@
     <div class="bars">
       {% for bar in chart %}
       <div class="bar-col">
-        <div class="bar-num">{{ fm(bar.value) if bar.value else "" }}</div>
+        <div class="bar-num">{{ fmc(bar.value) if bar.value else "" }}</div>
         <div class="bar-rev"
              style="height:{{ [(bar.value/peak*100)|int, 2]|max }}px;
                     background:{{ '#2563eb' if bar.is_today else '#93c5fd' }}">
@@ -134,7 +134,7 @@
             <td class="mono"><a href="{{ url_for('sales', sel=r.sale_id) }}">#{{ r.sale_id }}</a></td>
             <td>{{ r.time }}</td>
             <td class="tr">{{ r.item_count }}</td>
-            <td class="tr"><strong>{{ fm(r.total_amount) }}</strong></td>
+            <td class="tr"><strong>{{ fmc(r.total_amount) }}</strong></td>
           </tr>
           {% else %}
           <tr><td colspan="4" class="tc" style="padding:18px;color:var(--muted)">No sales today yet</td></tr>
