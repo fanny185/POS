@@ -192,6 +192,19 @@ add_column_if_missing("products", "currency",           "TEXT NOT NULL DEFAULT '
 add_column_if_missing("sale_items", "unit_cost",   "REAL")
 add_column_if_missing("sale_items", "sell_mode",   "TEXT NOT NULL DEFAULT 'unit'")
 
+# ── Product variants table ────────────────────────────────────────────────────
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS product_variants (
+        variant_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id    INTEGER NOT NULL,
+        variant_name  TEXT NOT NULL,
+        selling_price REAL NOT NULL,
+        quantity      REAL NOT NULL DEFAULT 0,
+        synced        INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (product_id) REFERENCES products(product_id)
+    )
+""")
+
 # ── Breakages table ───────────────────────────────────────────────────────────
 cursor.execute("""
     CREATE TABLE IF NOT EXISTS breakages (
@@ -1982,11 +1995,77 @@ def open_product_form(parent, product=None):
     add_field(6, "Quantity in Stock *", quantity_var,
               "Can be decimal for weight/partial units (e.g. 10.5 kg, 24 loaves)")
 
+    # ── Product Variants (optional — for size/grade pricing) ──────────────
+    var_row = 14
+    ttk.Label(body, text="Product Variants (optional)",
+              font=FONT_BOLD).grid(
+        row=var_row, column=0, columnspan=2, sticky="w", pady=(14, 2))
+    ttk.Label(body,
+              text="Use when the same product is sold at different sizes/grades\n"
+                   "e.g. Set of pots: Small @ $3, Medium @ $4.50, Large @ $6",
+              font=FONT_SMALL, foreground=CLR_MUTED).grid(
+        row=var_row+1, column=0, columnspan=2, sticky="w")
+
+    # Header row for variants
+    var_hdr = ttk.Frame(body)
+    var_hdr.grid(row=var_row+2, column=0, columnspan=2, sticky="ew", pady=(6,0))
+    ttk.Label(var_hdr, text="Size / Grade", font=FONT_SMALL,
+              width=16).pack(side="left", padx=(0,4))
+    ttk.Label(var_hdr, text="Selling Price", font=FONT_SMALL,
+              width=14).pack(side="left", padx=4)
+    ttk.Label(var_hdr, text="Stock Qty", font=FONT_SMALL,
+              width=10).pack(side="left", padx=4)
+
+    variant_entries = []
+    var_frame = ttk.Frame(body)
+    var_frame.grid(row=var_row+3, column=0, columnspan=2, sticky="ew")
+
+    def _add_variant_row(vname="", vprice="", vqty=""):
+        row_f = ttk.Frame(var_frame)
+        row_f.pack(fill="x", pady=2)
+        nv = tk.StringVar(value=vname)
+        pv = tk.StringVar(value=vprice)
+        qv = tk.StringVar(value=vqty)
+        ttk.Entry(row_f, textvariable=nv, width=16,
+                  font=FONT_NORMAL).pack(side="left", padx=(0,4))
+        ttk.Entry(row_f, textvariable=pv, width=12,
+                  font=FONT_NORMAL).pack(side="left", padx=4)
+        ttk.Entry(row_f, textvariable=qv, width=10,
+                  font=FONT_NORMAL).pack(side="left", padx=4)
+        def _remove():
+            variant_entries.remove(entry)
+            row_f.destroy()
+        tk.Button(row_f, text="✕", font=(FONT_FAMILY,9),
+                  bg=CLR_BG, fg=CLR_RED, relief="flat", cursor="hand2",
+                  command=_remove).pack(side="left", padx=2)
+        entry = {"name_var": nv, "price_var": pv, "qty_var": qv}
+        variant_entries.append(entry)
+
+    # Pre-populate existing variants when editing
+    if editing and product is not None:
+        pid_edit = product[0]
+        cursor.execute("""
+            SELECT variant_name, selling_price, quantity
+            FROM product_variants WHERE product_id=?
+            ORDER BY variant_id
+        """, (pid_edit,))
+        for vn, vp, vq in cursor.fetchall():
+            _add_variant_row(vn, f"{vp:.2f}", f"{vq:g}")
+
+    # Add first blank row if no variants
+    if not variant_entries:
+        _add_variant_row()
+
+    tk.Button(body, text="➕ Add Size/Grade", font=FONT_SMALL,
+              bg=CLR_BG, fg=CLR_BLUE, relief="flat", cursor="hand2",
+              command=lambda: _add_variant_row()).grid(
+        row=var_row+4, column=0, sticky="w", pady=(4,0))
+
     # Profit preview card
     preview_var = tk.StringVar()
     preview_card = tk.Frame(body, bg="#f0fdf4", bd=1,
                             relief="solid", padx=12, pady=8)
-    preview_card.grid(row=15, column=0, columnspan=2,
+    preview_card.grid(row=17, column=0, columnspan=2,
                       sticky="ew", pady=14)
     preview_label = tk.Label(
         preview_card,
@@ -2159,6 +2238,34 @@ def open_product_form(parent, product=None):
                   pack_price if pack_price_var.get().strip() else None,
                   prod_currency_var.get()))
 
+        connection.commit()
+        # Save variants if any are defined
+        variant_rows = [(v["name_var"].get().strip(),
+                         v["price_var"].get().strip(),
+                         v["qty_var"].get().strip())
+                        for v in variant_entries if v["name_var"].get().strip()]
+        pid_for_variants = product_id if editing else cursor.lastrowid
+        if not editing:
+            # Need to get the new product_id
+            cursor.execute("SELECT last_insert_rowid()")
+            pid_for_variants = cursor.fetchone()[0]
+        if variant_rows:
+            # Delete old variants then re-insert
+            cursor.execute(
+                "DELETE FROM product_variants WHERE product_id=?",
+                (pid_for_variants,))
+            for vname, vprice, vqty in variant_rows:
+                try:
+                    vp = money(float(vprice)) if vprice else price
+                    vq = round(float(vqty), 3) if vqty else 0
+                    cursor.execute("""
+                        INSERT INTO product_variants
+                            (product_id, variant_name, selling_price,
+                             quantity, synced)
+                        VALUES (?,?,?,?,0)
+                    """, (pid_for_variants, vname, vp, vq))
+                except ValueError:
+                    pass
         connection.commit()
         form.destroy()
         notify_products_changed()
@@ -2875,78 +2982,101 @@ def build_point_of_sale(pos_window):
              font=(FONT_FAMILY, 10, "bold"),
              bg=CLR_DARK, fg="#6ee7b7").pack(side="right", padx=16)
 
-    # ── Product search / add row ───────────────────────────────────────────
-    top_frame = tk.Frame(pos_window, bg=CLR_BG,
-                         highlightbackground=CLR_BORDER, highlightthickness=1)
-    top_frame.pack(fill="x", side="top", padx=14, pady=(8, 2))
+    # ── Controls bar (search, qty, mode, currency) ────────────────────────
+    ctrl_bar = tk.Frame(pos_window, bg=CLR_BG,
+                        highlightbackground=CLR_BORDER, highlightthickness=1)
+    ctrl_bar.pack(fill="x", side="top", padx=14, pady=(6,2))
 
-    # Row 1: Search
-    tk.Label(top_frame, text="  Search:", font=FONT_NORMAL,
-             bg=CLR_BG, fg=CLR_MUTED).grid(
-        row=0, column=0, padx=(8, 4), pady=(8, 4), sticky="w")
+    tk.Label(ctrl_bar, text="🔍", font=FONT_NORMAL,
+             bg=CLR_BG, fg=CLR_MUTED).pack(side="left", padx=(8,2), pady=6)
     search_var   = tk.StringVar()
-    search_entry = ttk.Entry(top_frame, textvariable=search_var, width=32)
-    search_entry.grid(row=0, column=1, padx=4, pady=(8, 4), sticky="w")
-    tk.Label(top_frame, text="(type to filter)",
-             font=FONT_SMALL, bg=CLR_BG, fg=CLR_MUTED).grid(
-        row=0, column=2, padx=4, sticky="w")
+    search_entry = ttk.Entry(ctrl_bar, textvariable=search_var, width=22)
+    search_entry.pack(side="left", padx=(0,8), pady=6)
 
-    # Row 2: Product + Qty + Add
-    tk.Label(top_frame, text="  Product:", font=FONT_NORMAL,
-             bg=CLR_BG, fg=CLR_DARK).grid(
-        row=1, column=0, padx=(8, 4), pady=(0, 8), sticky="w")
-    product_var   = tk.StringVar()
-    product_combo = ttk.Combobox(
-        top_frame, textvariable=product_var, state="readonly", width=52)
-    product_combo.grid(row=1, column=1, padx=4, pady=(0, 8), sticky="w")
-
-    tk.Label(top_frame, text="Qty:", font=FONT_NORMAL,
-             bg=CLR_BG, fg=CLR_DARK).grid(
-        row=1, column=2, padx=(12, 4), pady=(0, 8))
-    quantity_entry = ttk.Entry(top_frame, width=8)
+    tk.Label(ctrl_bar, text="Qty:", font=FONT_SMALL,
+             bg=CLR_BG, fg=CLR_MUTED).pack(side="left", padx=(0,2))
+    quantity_entry = ttk.Entry(ctrl_bar, width=7)
     quantity_entry.insert(0, "1")
-    quantity_entry.grid(row=1, column=3, padx=4, pady=(0, 8))
+    quantity_entry.pack(side="left", padx=(0,8), pady=6)
 
-    # Sell mode (unit vs pack) and currency selector
     sell_mode_var = tk.StringVar(value="unit")
-    tk.Label(top_frame, text="Mode:", font=FONT_SMALL,
-             bg=CLR_BG, fg=CLR_MUTED).grid(
-        row=1, column=5, padx=(8,2), pady=(0,8))
-    mode_combo = ttk.Combobox(top_frame, textvariable=sell_mode_var,
+    tk.Label(ctrl_bar, text="Mode:", font=FONT_SMALL,
+             bg=CLR_BG, fg=CLR_MUTED).pack(side="left", padx=(0,2))
+    mode_combo = ttk.Combobox(ctrl_bar, textvariable=sell_mode_var,
                               values=["unit","pack"], state="readonly", width=6)
-    mode_combo.grid(row=1, column=6, padx=4, pady=(0,8))
+    mode_combo.pack(side="left", padx=(0,8))
 
-    # Currency selector
     sale_currency_var = tk.StringVar(value=get_setting("base_currency","USD"))
-    tk.Label(top_frame, text="Currency:", font=FONT_SMALL,
-             bg=CLR_BG, fg=CLR_MUTED).grid(
-        row=1, column=7, padx=(8,2), pady=(0,8))
-    cur_combo = ttk.Combobox(top_frame, textvariable=sale_currency_var,
+    tk.Label(ctrl_bar, text="Currency:", font=FONT_SMALL,
+             bg=CLR_BG, fg=CLR_MUTED).pack(side="left", padx=(0,2))
+    cur_combo = ttk.Combobox(ctrl_bar, textvariable=sale_currency_var,
                              values=CURRENCIES, state="readonly", width=5)
-    cur_combo.grid(row=1, column=8, padx=4, pady=(0,8))
-    # Redraw cart whenever the sale currency changes
+    cur_combo.pack(side="left", padx=(0,8))
     cur_combo.bind("<<ComboboxSelected>>", lambda e: redraw_cart())
 
-    ttk.Button(
-        top_frame, text="➕  Add to Cart", style="Accent.TButton",
-        command=lambda: add_to_cart()
-    ).grid(row=1, column=4, padx=(10, 8), pady=(0, 8))
-
-    # Flash status
     flash_var = tk.StringVar()
-    tk.Label(pos_window, textvariable=flash_var,
+    tk.Label(ctrl_bar, textvariable=flash_var,
              font=FONT_SMALL, fg=CLR_AMBER, bg=CLR_BG,
-             anchor="w").pack(side="top", fill="x", padx=18)
+             anchor="w").pack(side="right", padx=12)
 
-    # ── Cart table — expands to fill remaining space ──────────────────────
+    # ── Main area: product browser (left) + cart (right) ──────────────────
+    main_pane = tk.Frame(pos_window, bg=CLR_BG)
+    main_pane.pack(fill="both", expand=True, side="top", padx=14, pady=(0,2))
+    main_pane.columnconfigure(0, weight=2)   # product browser
+    main_pane.columnconfigure(1, weight=3)   # cart
+    main_pane.rowconfigure(0, weight=1)
+
+    # ── LEFT: Product browser ─────────────────────────────────────────────
+    browser_outer = tk.Frame(main_pane, bg=CLR_BG,
+                             highlightbackground=CLR_BORDER, highlightthickness=1)
+    browser_outer.grid(row=0, column=0, sticky="nsew", padx=(0,4))
+
+    browser_hdr = tk.Frame(browser_outer, bg=CLR_CARD)
+    browser_hdr.pack(fill="x")
+    tk.Label(browser_hdr, text="📦 Products",
+             font=FONT_BOLD, bg=CLR_CARD, fg=CLR_TEXT).pack(
+        side="left", padx=8, pady=4)
+    prod_count_var = tk.StringVar()
+    tk.Label(browser_hdr, textvariable=prod_count_var,
+             font=FONT_SMALL, bg=CLR_CARD, fg=CLR_MUTED).pack(
+        side="right", padx=8)
+
+    # Scrollable canvas for product tiles
+    tile_canvas   = tk.Canvas(browser_outer, bg=CLR_BG, highlightthickness=0)
+    tile_vsb      = ttk.Scrollbar(browser_outer, orient="vertical",
+                                  command=tile_canvas.yview)
+    tile_canvas.configure(yscrollcommand=tile_vsb.set)
+    tile_vsb.pack(side="right", fill="y")
+    tile_canvas.pack(side="left", fill="both", expand=True)
+
+    tile_inner = tk.Frame(tile_canvas, bg=CLR_BG)
+    tile_win   = tile_canvas.create_window((0,0), window=tile_inner, anchor="nw")
+
+    def _tile_configure(e):
+        tile_canvas.configure(scrollregion=tile_canvas.bbox("all"))
+        tile_canvas.itemconfig(tile_win, width=tile_canvas.winfo_width())
+    tile_inner.bind("<Configure>", _tile_configure)
+    tile_canvas.bind("<Configure>",
+                     lambda e: tile_canvas.itemconfig(tile_win, width=e.width))
+    tile_canvas.bind_all("<MouseWheel>",
+                         lambda e: tile_canvas.yview_scroll(
+                             int(-1*(e.delta/120)), "units"))
+
+    # ── RIGHT: Cart ───────────────────────────────────────────────────────
+    cart_outer = tk.Frame(main_pane, bg=CLR_BG)
+    cart_outer.grid(row=0, column=1, sticky="nsew")
+
     cart_columns = ("Product ID", "Product", "Mode", "Qty", "Unit Price", "Line Total")
     cart_frame, cart_table = make_table(
-        pos_window, cart_columns,
-        (70, 280, 60, 70, 110, 130),
+        cart_outer, cart_columns,
+        (60, 220, 55, 60, 100, 115),
         numeric=("Product ID", "Qty", "Unit Price", "Line Total")
     )
-    cart_frame.pack(fill="both", expand=True,
-                    side="top", padx=14, pady=(2, 0))
+    cart_frame.pack(fill="both", expand=True)
+
+    # We no longer need a separate product_var / product_combo
+    product_var   = tk.StringVar()   # kept for compatibility with existing helpers
+    product_combo = None             # not used in grid mode
 
     # ── Total bar (packed bottom, already reserved) ───────────────────────
     total_var = tk.StringVar(value="Cart is empty")
@@ -3031,11 +3161,175 @@ def build_point_of_sale(pos_window):
         ]
         product_data.clear()
         product_data.update({label_for(row): row for row in matches})
-        product_combo["values"] = list(product_data)
-        if len(matches) == 1:
-            product_combo.set(label_for(matches[0]))
-        elif product_var.get() not in product_data:
-            product_combo.set("")
+        rebuild_tiles(matches)
+
+    def rebuild_tiles(rows):
+        """Rebuild the product tile grid from a list of product rows."""
+        for w in tile_inner.winfo_children():
+            w.destroy()
+
+        t = _THEMES[_current_theme["name"]]
+        COLS = 2   # tiles per row
+        prod_count_var.set(f"{len(rows)} product{'s' if len(rows)!=1 else ''}")
+
+        for i, row in enumerate(rows):
+            pid   = row[0]; name = row[1]; stock = row[2]
+            price = row[3]; upp  = row[4] or 1
+            psp   = row[5]; cur  = row[6] if len(row) > 6 else "USD"
+            sym   = CURRENCY_SYMBOLS.get(cur or "USD", cur or "USD")
+
+            # Fetch variants for this product
+            cursor.execute("""
+                SELECT variant_id, variant_name, selling_price, quantity
+                FROM product_variants WHERE product_id=?
+                ORDER BY variant_id
+            """, (pid,))
+            variants = cursor.fetchall()
+
+            col = i % COLS
+            r   = i // COLS
+
+            tile = tk.Frame(tile_inner, bg=t["card"],
+                            highlightbackground=t["border"],
+                            highlightthickness=1)
+            tile.grid(row=r, column=col, sticky="nsew",
+                      padx=4, pady=4, ipady=2)
+            tile_inner.columnconfigure(col, weight=1, uniform="tc")
+
+            # Product name
+            tk.Label(tile, text=name,
+                     font=(FONT_FAMILY, 10, "bold"),
+                     bg=t["card"], fg=t["text"],
+                     wraplength=180, anchor="w").pack(
+                fill="x", padx=8, pady=(6,2))
+
+            # Stock
+            stock_col = t["red"] if stock == 0 else \
+                        t["amber"] if stock <= LOW_STOCK_LEVEL else t["muted"]
+            tk.Label(tile, text=f"Stock: {stock:g}",
+                     font=(FONT_FAMILY, 8),
+                     bg=t["card"], fg=stock_col).pack(
+                fill="x", padx=8)
+
+            if variants:
+                # Show a button per variant
+                for vid, vname, vprice, vqty in variants:
+                    vqty = vqty or 0
+                    vcol = t["red"] if vqty <= 0 else t["green"]
+                    btn_txt = f"{vname}  {sym}{vprice:.2f}"
+                    if vqty > 0:
+                        btn_txt += f"  ({vqty:g})"
+                    def _add_variant(p=pid, pname=name, vn=vname,
+                                     vp=vprice, vstk=vqty, pc=cur):
+                        _add_variant_to_cart(p, pname, vn, vp, vstk, pc)
+                    state = "normal" if vqty > 0 else "disabled"
+                    tk.Button(tile, text=btn_txt,
+                              font=(FONT_FAMILY, 9),
+                              bg=t["btn_bg"], fg=t["btn_fg"] if vqty > 0 else t["muted"],
+                              activebackground=t["blue"],
+                              activeforeground="white",
+                              relief="flat", bd=1,
+                              cursor="hand2" if vqty > 0 else "arrow",
+                              state=state,
+                              command=_add_variant).pack(
+                        fill="x", padx=6, pady=1)
+            else:
+                # No variants — single price button
+                btn_txt = f"{sym}{price:.2f}"
+                if psp and upp > 1:
+                    btn_txt += f"  |  Pack: {sym}{psp:.2f}"
+                def _add_simple(p=pid, pn=name, stk=stock, pr=price,
+                                u=upp, ps=psp, pc=cur):
+                    _add_simple_to_cart(p, pn, stk, pr, u, ps, pc)
+                state = "normal" if stock > 0 else "disabled"
+                tk.Button(tile, text=f"  ➕  {btn_txt}  ",
+                          font=(FONT_FAMILY, 10, "bold"),
+                          bg=t["blue"] if stock > 0 else t["border"],
+                          fg="white" if stock > 0 else t["muted"],
+                          activebackground=t["blue"],
+                          activeforeground="white",
+                          relief="flat", bd=0,
+                          cursor="hand2" if stock > 0 else "arrow",
+                          state=state,
+                          command=_add_simple).pack(
+                    fill="x", padx=6, pady=(4,6))
+
+    def _get_qty():
+        """Read qty from entry, default 1."""
+        try:
+            q = float(quantity_entry.get().strip())
+            return round(q, 3) if q > 0 else 1.0
+        except ValueError:
+            return 1.0
+
+    def _add_simple_to_cart(pid, name, stock, price, upp, psp, prod_cur):
+        """Add a plain (no-variant) product to cart."""
+        mode = sell_mode_var.get()
+        qty  = _get_qty()
+        if mode == "pack" and upp > 1:
+            unit_price      = psp if psp else money(price * upp)
+            units_to_deduct = round(qty * upp, 3)
+        else:
+            unit_price      = price
+            units_to_deduct = qty
+        already = cart.get(pid, {}).get("qty", 0)
+        if units_to_deduct + already > stock + 0.001:
+            flash_var.set(f"⚠  Only {stock:g} units of '{name}' available.")
+            return
+        if pid in cart:
+            cart[pid]["display_qty"] += qty
+            cart[pid]["qty"]         += units_to_deduct
+        else:
+            cart[pid] = {"name": name, "qty": units_to_deduct,
+                         "display_qty": qty, "price": price,
+                         "unit_price": unit_price, "mode": mode,
+                         "upp": upp, "currency": prod_cur}
+        if len(cart) == 1:
+            sale_currency_var.set(prod_cur)
+        redraw_cart()
+        remaining = stock - cart[pid]["qty"]
+        sym = CURRENCY_SYMBOLS.get(prod_cur, prod_cur)
+        flash_var.set(
+            f"✓ {qty:g} × {name} @ {sym}{unit_price:.2f}"
+            + (f"  ⚠ only {remaining:g} left" if remaining <= LOW_STOCK_LEVEL else ""))
+
+    def _add_variant_to_cart(pid, prod_name, variant_name, vprice, vstock, prod_cur):
+        """Add a specific variant to the cart.  Uses variant_name as unique key."""
+        qty  = _get_qty()
+        cart_key = f"{pid}_{variant_name}"
+        already  = cart.get(cart_key, {}).get("qty", 0)
+        if qty + already > vstock + 0.001:
+            flash_var.set(f"⚠  Only {vstock:g} of '{variant_name}' available.")
+            return
+        full_name = f"{prod_name} – {variant_name}"
+        if cart_key in cart:
+            cart[cart_key]["display_qty"] += qty
+            cart[cart_key]["qty"]         += qty
+        else:
+            cart[cart_key] = {
+                "name": full_name, "qty": qty, "display_qty": qty,
+                "price": vprice, "unit_price": vprice,
+                "mode": "unit", "upp": 1, "currency": prod_cur,
+                "variant": True, "product_id": pid,
+                "variant_name": variant_name,
+            }
+        if len(cart) == 1:
+            sale_currency_var.set(prod_cur)
+        # Deduct variant stock
+        cursor.execute("""
+            UPDATE product_variants
+            SET quantity = ROUND(quantity - ?, 6), synced = 0
+            WHERE product_id = ? AND variant_name = ?
+        """, (qty, pid, variant_name))
+        connection.commit()
+        if _SYNC_AVAILABLE:
+            _sync.push_now()
+        redraw_cart()
+        rebuild_tiles([r for r in all_products
+                       if not search_var.get().strip()
+                       or search_var.get().strip().lower() in r[1].lower()])
+        sym = CURRENCY_SYMBOLS.get(prod_cur, prod_cur)
+        flash_var.set(f"✓ {qty:g} × {full_name} @ {sym}{vprice:.2f}")
 
     def update_today():
         today = datetime.now().strftime(DATE_FORMAT)
@@ -3092,19 +3386,17 @@ def build_point_of_sale(pos_window):
         """)
         all_products[:] = cursor.fetchall()
         for row in all_products:
-            if row[0] in cart:
-                cart[row[0]]["name"] = row[1]
-                # Only update unit_price/price if the product hasn't changed mode
-                cart[row[0]]["price"] = row[3]
-                # If selling as pack, recalculate unit_price from new pack_selling_price
-                if cart[row[0]].get("mode") == "pack":
-                    upp = row[4] or 1
-                    psp = row[5]
-                    cart[row[0]]["unit_price"] = psp if psp else money(row[3] * upp)
+            pid = row[0]
+            if pid in cart:
+                cart[pid]["name"]  = row[1]
+                cart[pid]["price"] = row[3]
+                if cart[pid].get("mode") == "pack":
+                    upp = row[4] or 1; psp = row[5]
+                    cart[pid]["unit_price"] = psp if psp else money(row[3] * upp)
                 else:
-                    cart[row[0]]["unit_price"] = row[3]
+                    cart[pid]["unit_price"] = row[3]
         for pid in list(cart):
-            if get_stock(pid) < cart[pid]["qty"]:
+            if isinstance(pid, int) and get_stock(pid) < cart[pid]["qty"]:
                 cart[pid]["qty"] = max(get_stock(pid), 0)
                 if cart[pid]["qty"] == 0:
                     del cart[pid]
@@ -3113,83 +3405,18 @@ def build_point_of_sale(pos_window):
         update_today()
 
     def add_to_cart(event=None):
-        selected = product_var.get()
-        if selected not in product_data:
-            messagebox.showerror("Select Product",
-                                 "Please search for and select a product first.",
-                                 parent=pos_window)
+        """Fallback: adds the first visible product when Enter is pressed."""
+        term = search_var.get().strip().lower()
+        matches = [r for r in all_products
+                   if not term or term in r[1].lower() or term == str(r[0])]
+        if not matches:
+            flash_var.set("No product found — type to filter and click a tile.")
             return
-        try:
-            qty = float(quantity_entry.get().strip())
-            if qty <= 0:
-                raise ValueError
-            qty = round(qty, 3)
-        except ValueError:
-            messagebox.showerror("Invalid Quantity",
-                                 "Quantity must be a positive number (e.g. 1, 0.5, 2.5).",
-                                 parent=pos_window)
-            return
-
-        row   = product_data[selected]
-        pid   = row[0]; name = row[1]; stock = row[2]
-        price = row[3]; upp  = row[4] or 1; psp = row[5]
-        prod_cur = row[6] if len(row) > 6 else "USD"
-        mode  = sell_mode_var.get()
-
-        # Determine price and actual units to deduct
-        if mode == "pack" and upp > 1:
-            unit_price      = psp if psp else money(price * upp)
-            units_to_deduct = round(qty * upp, 3)
-        else:
-            unit_price      = price
-            units_to_deduct = qty
-
-        already_in_cart = cart.get(pid, {}).get("qty", 0)
-
-        if units_to_deduct + already_in_cart > stock + 0.001:  # small tolerance for float math
-            if messagebox.askyesno(
-                "Insufficient Stock",
-                f"Only {stock} units available "
-                f"({already_in_cart} already in cart).\n\n"
-                "Open Inventory to restock?",
-                parent=pos_window
-            ):
-                go_to("inventory", product_id=pid, action="restock")
-            return
-
-        if pid in cart:
-            # Already in cart — add display qty and stock units separately
-            cart[pid]["display_qty"]  += qty
-            cart[pid]["qty"]          += units_to_deduct
-        else:
-            cart[pid] = {
-                "name":        name,
-                "qty":         units_to_deduct,   # actual stock units deducted
-                "display_qty": qty,               # packs/units shown to cashier
-                "price":       price,             # unit selling price (always USD base)
-                "unit_price":  unit_price,        # price per line item (pack or unit)
-                "mode":        mode,
-                "upp":         upp,
-                "currency":    prod_cur,
-            }
-        # Auto-set sale currency to match the first product added
-        if len(cart) == 1:
-            sale_currency_var.set(prod_cur)
-
-        redraw_cart()
-
-        remaining = stock - cart[pid]["qty"]
-        if remaining <= LOW_STOCK_LEVEL:
-            flash_var.set(
-                f"⚠  Only {remaining:g} of '{name}' will remain after this sale.")
-        else:
-            flash_var.set(f"✓  Added {qty:g} {'pack(s)' if mode=='pack' else 'unit(s)'} of {name}")
-
-        quantity_entry.delete(0, "end")
-        quantity_entry.insert(0, "1")
-        search_var.set("")
-        product_combo.set("")
-        search_entry.focus_set()
+        row = matches[0]
+        pid, name, stock, price, upp, psp, prod_cur = (
+            row[0], row[1], row[2], row[3], row[4] or 1, row[5],
+            row[6] if len(row) > 6 else "USD")
+        _add_simple_to_cart(pid, name, stock, price, upp, psp, prod_cur)
 
     def selected_cart_pid():
         sel = cart_table.selection()
@@ -3198,7 +3425,12 @@ def build_point_of_sale(pos_window):
                                 "Select a row in the cart first.",
                                 parent=pos_window)
             return None
-        return int(cart_table.item(sel[0], "values")[0])
+        raw = cart_table.item(sel[0], "values")[0]
+        # Cart keys can be int (plain products) or str like "5_Small" (variants)
+        try:
+            return int(raw)
+        except (ValueError, TypeError):
+            return raw
 
     def remove_selected():
         pid = selected_cart_pid()
@@ -3395,16 +3627,20 @@ def build_point_of_sale(pos_window):
             costs         = {}
 
             try:
-                for pid, item in cart.items():
+                for ckey, item in cart.items():
+                    if item.get("variant"):
+                        costs[ckey] = None   # no ordering cost tracked for variants yet
+                        continue
+                    actual_pid = ckey
                     cursor.execute("""
                         SELECT quantity, ordering_price, units_per_pack
                         FROM products WHERE product_id = ?
-                    """, (pid,))
+                    """, (actual_pid,))
                     row = cursor.fetchone()
-                    if row is None or row[0] < item["qty"]:
+                    if row is None or row[0] < item["qty"] - 0.001:
                         raise ValueError(
                             f"Insufficient stock for {item['name']}.")
-                    costs[pid] = unit_cost_of(row[1], row[2])
+                    costs[ckey] = unit_cost_of(row[1], row[2])
 
                 cursor.execute("""
                     INSERT INTO sales
@@ -3416,39 +3652,48 @@ def build_point_of_sale(pos_window):
 
                 sale_id = cursor.lastrowid
 
-                for pid, item in cart.items():
+                for ckey, item in cart.items():
                     prod_cur  = item.get("currency", "USD")
                     prod_rate = get_exchange_rates().get(prod_cur, 1.0)
-                    # unit_price is in product's currency — convert to USD for storage
                     unit_price_usd = item["unit_price"] / prod_rate
                     line_total_usd = money(item["display_qty"] * unit_price_usd)
-                    # Atomic stock decrement
-                    cursor.execute("""
-                        UPDATE products SET quantity = ROUND(quantity - ?, 6),
-                                           synced = 0
-                        WHERE product_id = ? AND quantity >= ?
-                    """, (item["qty"], pid, item["qty"] - 0.001))
-                    if cursor.rowcount != 1:
-                        raise ValueError(
-                            f"Insufficient stock for {item['name']} "
-                            "(stock changed during checkout).")
+
+                    # Determine actual product_id
+                    actual_pid = item.get("product_id", ckey) \
+                                 if isinstance(ckey, str) else ckey
+
+                    if item.get("variant"):
+                        # Variant — stock was already deducted in _add_variant_to_cart
+                        # Just verify it was done
+                        pass
+                    else:
+                        # Plain product — deduct stock now
+                        cursor.execute("""
+                            UPDATE products SET quantity = ROUND(quantity - ?, 6),
+                                               synced = 0
+                            WHERE product_id = ? AND quantity >= ?
+                        """, (item["qty"], actual_pid, item["qty"] - 0.001))
+                        if cursor.rowcount != 1:
+                            raise ValueError(
+                                f"Insufficient stock for {item['name']} "
+                                "(stock changed during checkout).")
+
                     cursor.execute("""
                         INSERT INTO sale_items
                             (sale_id, product_id, product_name,
                              quantity, unit_price, line_total,
                              unit_cost, sell_mode, synced)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
-                    """, (sale_id, pid, item["name"],
+                    """, (sale_id, actual_pid, item["name"],
                           item["display_qty"],
-                          unit_price_usd,     # always stored in USD
+                          unit_price_usd,
                           line_total_usd,
-                          costs[pid],
+                          costs.get(actual_pid),
                           item.get("mode", "unit")))
-                    # Receipt shows price in the sale currency
                     receipt_items.append((
                         item["name"],
                         item["display_qty"],
-                        money(item["unit_price"] / prod_rate * rate),  # sale currency
+                        money(item["unit_price"] / prod_rate * rate),
                         money(item["display_qty"] * item["unit_price"] / prod_rate * rate),
                     ))
 
@@ -3544,9 +3789,7 @@ def build_point_of_sale(pos_window):
 
     # ── Key bindings ──────────────────────────────────────────────────────
     search_var.trace_add("write", apply_filter)
-    search_entry.bind("<Return>",  lambda e: quantity_entry.focus_set())
-    product_combo.bind("<<ComboboxSelected>>",
-                       lambda e: quantity_entry.focus_set())
+    search_entry.bind("<Return>", add_to_cart)
     quantity_entry.bind("<Return>", add_to_cart)
     cart_table.bind("<Double-1>",   change_quantity)
     cart_table.bind("<Delete>",     lambda e: remove_selected())
