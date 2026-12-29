@@ -13,7 +13,7 @@ echo  =========================================
 echo.
 
 :: ── 1. Install location ──────────────────────────────────────
-set "INSTALL_DIR=C:\POS New"
+set "INSTALL_DIR=C:\POSNew"
 echo  Install location: %INSTALL_DIR%
 echo.
 
@@ -33,51 +33,48 @@ echo  [2/4] Setting up cloud credentials...
 if not exist "%INSTALL_DIR%\.env" (
   echo SUPABASE_URL=https://your-project.supabase.co > "%INSTALL_DIR%\.env"
   echo SUPABASE_KEY=your-supabase-service-role-key >> "%INSTALL_DIR%\.env"
-  echo DASHBOARD_PASSWORD=POS New@2026 >> "%INSTALL_DIR%\.env"
-  echo        .env created. Edit C:\POS New\.env and paste your Supabase credentials.
+  echo DASHBOARD_PASSWORD=POSNew@2026 >> "%INSTALL_DIR%\.env"
+  echo        .env created. Edit C:\POSNew\.env and paste your Supabase credentials.
 ) else (
   echo        .env already exists - skipped.
 )
 
 :: ── 4. Create desktop shortcut ───────────────────────────────
 echo  [3/4] Creating desktop shortcut...
-set "PS_TMP=%TEMP%\retailpos_shortcut.ps1"
+set "PS_TMP=%TEMP%\posnew_shortcut.ps1"
 
 echo $ws = New-Object -ComObject WScript.Shell > "%PS_TMP%"
 echo $desktop = [Environment]::GetFolderPath('Desktop') >> "%PS_TMP%"
 echo $sc = $ws.CreateShortcut("$desktop\POS New.lnk") >> "%PS_TMP%"
-echo $sc.TargetPath = 'C:\POS New\POS New.exe' >> "%PS_TMP%"
-echo $sc.WorkingDirectory = 'C:\POS New' >> "%PS_TMP%"
-echo $sc.Description = 'POS New Point of Sale System' >> "%PS_TMP%"
+echo $sc.TargetPath = 'C:\POSNew\POSNew.exe' >> "%PS_TMP%"
+echo $sc.WorkingDirectory = 'C:\POSNew' >> "%PS_TMP%"
+echo $sc.Description = 'POS New - Point of Sale System' >> "%PS_TMP%"
 echo $sc.Save() >> "%PS_TMP%"
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PS_TMP%"
 del "%PS_TMP%" >nul 2>&1
 
-:: Check any desktop location
 if exist "%USERPROFILE%\Desktop\POS New.lnk" (
   echo        Shortcut created on Desktop.
 ) else if exist "%USERPROFILE%\OneDrive\Desktop\POS New.lnk" (
   echo        Shortcut created on Desktop.
 ) else (
-  echo        Could not create shortcut - create it manually:
-  echo        Right-click C:\POS New\POS New.exe -^> Send to -^> Desktop shortcut
+  echo        Could not create shortcut automatically.
+  echo        Right-click C:\POSNew\POSNew.exe then Send to Desktop shortcut.
 )
 
 :: ── 5. Windows startup ───────────────────────────────────────
 echo  [4/4] Windows startup...
 echo.
-set /p STARTUP=  Add POS New to Windows startup so it opens automatically? (Y/N): 
+set /p STARTUP=  Open POS New automatically when Windows starts? (Y/N): 
 if /i "%STARTUP%"=="Y" (
-  set "PS_TMP2=%TEMP%\retailpos_startup.ps1"
-
+  set "PS_TMP2=%TEMP%\posnew_startup.ps1"
   echo $ws = New-Object -ComObject WScript.Shell > "%PS_TMP2%"
   echo $startup = [Environment]::GetFolderPath('Startup') >> "%PS_TMP2%"
   echo $sc = $ws.CreateShortcut("$startup\POS New.lnk") >> "%PS_TMP2%"
-  echo $sc.TargetPath = 'C:\POS New\POS New.exe' >> "%PS_TMP2%"
-  echo $sc.WorkingDirectory = 'C:\POS New' >> "%PS_TMP2%"
+  echo $sc.TargetPath = 'C:\POSNew\POSNew.exe' >> "%PS_TMP2%"
+  echo $sc.WorkingDirectory = 'C:\POSNew' >> "%PS_TMP2%"
   echo $sc.Save() >> "%PS_TMP2%"
-
   powershell -NoProfile -ExecutionPolicy Bypass -File "%PS_TMP2%"
   del "%PS_TMP2%" >nul 2>&1
   echo        Done. POS New will open automatically on Windows login.
@@ -90,17 +87,18 @@ echo.
 echo  =========================================
 echo   Setup complete!
 echo.
-echo   App installed to : C:\POS New
+echo   App installed to : C:\POSNew
+echo   Exe              : C:\POSNew\POSNew.exe
 echo   Desktop shortcut : POS New
 echo.
 echo   NEXT STEP:
-echo   Edit C:\POS New\.env and replace
+echo   Edit C:\POSNew\.env and replace
 echo   the placeholder values with your real
 echo   Supabase URL and Key.
 echo.
 echo   Owner dashboard  : https://pos-z7il.onrender.com
 echo   Username         : admin
-echo   Password         : POS New@2026
+echo   Password         : POSNew@2026
 echo  =========================================
 echo.
 pause
