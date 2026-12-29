@@ -1995,8 +1995,27 @@ def open_product_form(parent, product=None):
     add_field(6, "Quantity in Stock *", quantity_var,
               "Can be decimal for weight/partial units (e.g. 10.5 kg, 24 loaves)")
 
+    # Profit preview card — placed before variants so it doesn't overlap
+    preview_var = tk.StringVar()
+    preview_card = tk.Frame(body, bg=CLR_CARD, bd=1,
+                            relief="solid", padx=12, pady=8)
+    preview_card.grid(row=13, column=0, columnspan=2,
+                      sticky="ew", pady=(10, 4))
+    preview_label = tk.Label(
+        preview_card,
+        textvariable=preview_var,
+        font=(FONT_FAMILY, 10),
+        justify="left",
+        bg=CLR_CARD, fg=CLR_MUTED
+    )
+    preview_label.pack(anchor="w")
+
+    # Separator before variants
+    ttk.Separator(body, orient="horizontal").grid(
+        row=13, column=0, columnspan=2, sticky="ew", pady=(0, 2))
+
     # ── Product Variants (optional — for size/grade pricing) ──────────────
-    var_row = 14
+    var_row = 20
     ttk.Label(body, text="Product Variants (optional)",
               font=FONT_BOLD).grid(
         row=var_row, column=0, columnspan=2, sticky="w", pady=(14, 2))
@@ -2061,21 +2080,6 @@ def open_product_form(parent, product=None):
               command=lambda: _add_variant_row()).grid(
         row=var_row+4, column=0, sticky="w", pady=(4,0))
 
-    # Profit preview card
-    preview_var = tk.StringVar()
-    preview_card = tk.Frame(body, bg="#f0fdf4", bd=1,
-                            relief="solid", padx=12, pady=8)
-    preview_card.grid(row=17, column=0, columnspan=2,
-                      sticky="ew", pady=14)
-    preview_label = tk.Label(
-        preview_card,
-        textvariable=preview_var,
-        font=(FONT_FAMILY, 10),
-        justify="left",
-        bg="#f0fdf4"
-    )
-    preview_label.pack(anchor="w")
-
     def read_pricing():
         units = parse_number(units_var.get().strip(), whole=True)
         cost  = parse_number(cost_var.get().strip())
@@ -2124,7 +2128,6 @@ def open_product_form(parent, product=None):
         clr = "#b91c1c" if is_loss else "#166534"
         preview_card.config(bg=bg)
         preview_label.config(fg=clr, bg=bg)
-
     for variable in (units_var, cost_var, price_var, pack_price_var):
         variable.trace_add("write", update_preview)
 
