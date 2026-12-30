@@ -2945,15 +2945,18 @@ def build_point_of_sale(pos_window):
 
     # ── Main area: product browser (left) + cart (right) ──────────────────
     main_pane = tk.Frame(pos_window, bg=CLR_BG)
+    # ── Main area: stacked layout ─────────────────────────────────────────
+    # Row 0 = product browser (top, ~55%)
+    # Row 1 = cart + selection panel (bottom, ~45%)
     main_pane.pack(fill="both", expand=True, side="top", padx=14, pady=(0,2))
-    main_pane.columnconfigure(0, weight=2)   # product browser
-    main_pane.columnconfigure(1, weight=3)   # cart
-    main_pane.rowconfigure(0, weight=1)
+    main_pane.columnconfigure(0, weight=1)
+    main_pane.rowconfigure(0, weight=3)   # products get more room
+    main_pane.rowconfigure(1, weight=2)   # cart area
 
-    # ── LEFT: Product browser ─────────────────────────────────────────────
+    # ── TOP: Product browser (full width) ────────────────────────────────
     browser_outer = tk.Frame(main_pane, bg=CLR_BG,
                              highlightbackground=CLR_BORDER, highlightthickness=1)
-    browser_outer.grid(row=0, column=0, sticky="nsew", padx=(0,4))
+    browser_outer.grid(row=0, column=0, sticky="nsew", pady=(0, 4))
 
     browser_hdr = tk.Frame(browser_outer, bg=CLR_CARD)
     browser_hdr.pack(fill="x")
@@ -2986,21 +2989,86 @@ def build_point_of_sale(pos_window):
                          lambda e: tile_canvas.yview_scroll(
                              int(-1*(e.delta/120)), "units"))
 
-    # ── RIGHT: Cart ───────────────────────────────────────────────────────
-    cart_outer = tk.Frame(main_pane, bg=CLR_BG)
-    cart_outer.grid(row=0, column=1, sticky="nsew")
+    # ── BOTTOM: Cart row (cart table left + selection panel right) ────────
+    bottom_pane = tk.Frame(main_pane, bg=CLR_BG)
+    bottom_pane.grid(row=1, column=0, sticky="nsew")
+    bottom_pane.columnconfigure(0, weight=1)   # cart table stretches
+    bottom_pane.columnconfigure(1, minsize=230, weight=0)  # selection panel fixed
+    bottom_pane.rowconfigure(0, weight=1)
+
+    # Cart table
+    cart_outer = tk.Frame(bottom_pane, bg=CLR_BG)
+    cart_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
 
     cart_columns = ("Product ID", "Product", "Mode", "Qty", "Unit Price", "Line Total")
     cart_frame, cart_table = make_table(
         cart_outer, cart_columns,
-        (60, 220, 55, 60, 100, 115),
+        (55, 180, 50, 55, 95, 105),
         numeric=("Product ID", "Qty", "Unit Price", "Line Total")
     )
     cart_frame.pack(fill="both", expand=True)
 
-    # We no longer need a separate product_var / product_combo
-    product_var   = tk.StringVar()   # kept for compatibility with existing helpers
-    product_combo = None             # not used in grid mode
+    # ── Selection panel (right of cart) ──────────────────────────────────
+    sel_panel = tk.Frame(bottom_pane, bg=CLR_CARD,
+                         highlightbackground=CLR_BORDER, highlightthickness=1)
+    sel_panel.grid(row=0, column=1, sticky="nsew")
+
+    tk.Label(sel_panel, text="Selected Item",
+             font=(FONT_FAMILY, 9, "bold"),
+             bg=CLR_CARD, fg=CLR_MUTED).pack(pady=(8, 0))
+
+    sel_name_var = tk.StringVar(value="—")
+    sel_name_lbl = tk.Label(sel_panel, textvariable=sel_name_var,
+                            font=(FONT_FAMILY, 10, "bold"),
+                            bg=CLR_CARD, fg=CLR_TEXT,
+                            wraplength=200, justify="center")
+    sel_name_lbl.pack(padx=8, pady=(2, 4))
+
+    sel_qty_var = tk.StringVar(value="")
+    sel_qty_lbl = tk.Label(sel_panel, textvariable=sel_qty_var,
+                           font=(FONT_FAMILY, 22, "bold"),
+                           bg=CLR_CARD, fg=CLR_GREEN)
+    sel_qty_lbl.pack()
+
+    # + / − buttons
+    nudge_row = tk.Frame(sel_panel, bg=CLR_CARD)
+    nudge_row.pack(pady=6)
+    tk.Button(nudge_row, text=" − ",
+              font=(FONT_FAMILY, 16, "bold"),
+              bg="#ef4444", fg="white",
+              activebackground="#b91c1c", activeforeground="white",
+              relief="flat", bd=0, cursor="hand2",
+              command=lambda: nudge(-1)).pack(side="left", padx=4, ipadx=6, ipady=4)
+    tk.Button(nudge_row, text=" ＋ ",
+              font=(FONT_FAMILY, 16, "bold"),
+              bg=CLR_GREEN, fg="white",
+              activebackground="#15803d", activeforeground="white",
+              relief="flat", bd=0, cursor="hand2",
+              command=lambda: nudge(1)).pack(side="left", padx=4, ipadx=6, ipady=4)
+
+    # Change qty / Remove buttons
+    ttk.Button(sel_panel, text="✏  Change Qty",
+               command=lambda: change_quantity()).pack(fill="x", padx=12, pady=(2,2))
+    ttk.Button(sel_panel, text="🗑  Remove Item", style="Danger.TButton",
+               command=lambda: remove_selected()).pack(fill="x", padx=12, pady=(0,8))
+
+    def _refresh_sel_panel():
+        """Update the selection panel to reflect the currently selected cart row."""
+        sel = cart_table.selection()
+        if not sel:
+            sel_name_var.set("— tap a row in the cart —")
+            sel_qty_var.set("")
+            return
+        vals = cart_table.item(sel[0], "values")
+        sel_name_var.set(vals[1])          # Product name
+        sel_qty_var.set(f"Qty: {vals[3]}") # Qty column
+
+    # Keep panel live whenever the selection changes
+    cart_table.bind("<<TreeviewSelect>>", lambda e: _refresh_sel_panel())
+
+    # ── kept for compatibility with existing helpers ───────────────────────
+    product_var   = tk.StringVar()
+    product_combo = None   # not used in grid mode
 
     # ── Total bar (packed bottom, already reserved) ───────────────────────
     total_var = tk.StringVar(value="Cart is empty")
@@ -3026,10 +3094,6 @@ def build_point_of_sale(pos_window):
     left_btns.pack(side="left", padx=4, pady=6)
 
     for text, style, cmd in [
-        ("+1",          "TButton",        lambda: nudge(1)),
-        ("−1",          "TButton",        lambda: nudge(-1)),
-        ("Change Qty",  "TButton",        lambda: change_quantity()),
-        ("Remove Item", "Danger.TButton", lambda: remove_selected()),
         ("Clear Cart",  "Danger.TButton", lambda: clear_cart()),
     ]:
         ttk.Button(left_btns, text=text, style=style,
@@ -3093,7 +3157,7 @@ def build_point_of_sale(pos_window):
             w.destroy()
 
         t = _THEMES[_current_theme["name"]]
-        COLS = 2   # tiles per row
+        COLS = 4   # tiles per row (browser is now full-width)
         prod_count_var.set(f"{len(rows)} product{'s' if len(rows)!=1 else ''}")
 
         for i, row in enumerate(rows):
@@ -3186,6 +3250,19 @@ def build_point_of_sale(pos_window):
         except ValueError:
             return 1.0
 
+    def _select_cart_row(cart_key):
+        """Select the cart row for cart_key and scroll it into view."""
+        for iid in cart_table.get_children():
+            raw = cart_table.item(iid, "values")[0]
+            try:
+                row_key = int(raw)
+            except (ValueError, TypeError):
+                row_key = raw
+            if row_key == cart_key:
+                cart_table.selection_set(iid)
+                cart_table.see(iid)
+                break
+
     def _add_simple_to_cart(pid, name, stock, price, upp, psp, prod_cur):
         """Add a plain (no-variant) product to cart."""
         mode = sell_mode_var.get()
@@ -3211,6 +3288,7 @@ def build_point_of_sale(pos_window):
         if len(cart) == 1:
             sale_currency_var.set(prod_cur)
         redraw_cart()
+        _select_cart_row(pid)
         remaining = stock - cart[pid]["qty"]
         sym = CURRENCY_SYMBOLS.get(prod_cur, prod_cur)
         flash_var.set(
@@ -3249,6 +3327,7 @@ def build_point_of_sale(pos_window):
         if _SYNC_AVAILABLE:
             _sync.push_now()
         redraw_cart()
+        _select_cart_row(cart_key)
         rebuild_tiles([r for r in all_products
                        if not search_var.get().strip()
                        or search_var.get().strip().lower() in r[1].lower()])
@@ -3300,6 +3379,7 @@ def build_point_of_sale(pos_window):
         else:
             total_var.set("  Cart is empty")
         set_nav_badge("pos", f"{units:g} in cart" if cart else "")
+        _refresh_sel_panel()
 
     def load_products(*_):
         cursor.execute("""
@@ -3396,7 +3476,13 @@ def build_point_of_sale(pos_window):
             messagebox.showinfo("Select Item", "Select a cart row first.",
                                 parent=pos_window)
             return
-        pid     = int(cart_table.item(sel[0], "values")[0])
+        raw = cart_table.item(sel[0], "values")[0]
+        try:
+            pid = int(raw)
+        except (ValueError, TypeError):
+            pid = raw
+        if pid not in cart:
+            return
         item    = cart[pid]
         mode    = item.get("mode", "unit")
         upp     = item.get("upp", 1)
@@ -3405,15 +3491,15 @@ def build_point_of_sale(pos_window):
             cart.pop(pid, None)
         else:
             new_stock = round(new_dqty * upp, 3) if mode == "pack" else new_dqty
-            if new_stock > get_stock(pid) + 0.001:
+            avail = item.get("qty", 0) + (get_stock(pid) - item.get("qty", 0)) \
+                    if isinstance(pid, int) else item.get("qty", 0) + 999
+            if isinstance(pid, int) and new_stock > get_stock(pid) + 0.001:
                 flash_var.set(f"⚠  Only {get_stock(pid):g} in stock.")
                 return
             item["display_qty"] = new_dqty
             item["qty"]         = new_stock
         redraw_cart()
-        for it in cart_table.get_children():
-            if int(cart_table.item(it, "values")[0]) == pid:
-                cart_table.selection_set(it)
+        _select_cart_row(pid)
 
     def clear_cart():
         if cart and messagebox.askyesno(
@@ -3670,10 +3756,28 @@ def build_point_of_sale(pos_window):
 
     # ── Stock shortcuts (bar already reserved) ────────────────────────────
     def chosen_product():
-        row = product_data.get(product_var.get())
-        if row is None:
+        """Return the product row for the currently selected cart item, or None."""
+        sel = cart_table.selection()
+        pid = None
+        if sel:
+            raw = cart_table.item(sel[0], "values")[0]
+            try:
+                pid = int(raw)
+            except (ValueError, TypeError):
+                # variant key like "5_Small" — extract the product id
+                try:
+                    pid = int(raw.split("_")[0])
+                except (ValueError, IndexError):
+                    pass
+        if pid is None:
             messagebox.showinfo("Select Product",
-                                "Search for and select a product first.",
+                                "Select an item in the cart first.",
+                                parent=pos_window)
+            return None
+        row = next((r for r in all_products if r[0] == pid), None)
+        if row is None:
+            messagebox.showinfo("Not Found",
+                                "Product not found — it may have been removed.",
                                 parent=pos_window)
         return row
 
@@ -3696,9 +3800,9 @@ def build_point_of_sale(pos_window):
                 "That product has no stock. Restock it in Inventory first.",
                 parent=pos_window)
             return
-        search_var.set("")
+        # Highlight the product by filtering to its name so the tile is visible
+        search_var.set(row[1])
         apply_filter()
-        product_combo.set(label_for(row))
         quantity_entry.focus_set()
         quantity_entry.select_range(0, "end")
 
