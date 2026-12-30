@@ -1942,76 +1942,47 @@ def open_product_form(parent, product=None):
 
     body.columnconfigure(1, weight=1)
 
-    name_var     = tk.StringVar()
-    units_var    = tk.StringVar(value="1")
-    cost_var     = tk.StringVar()
-    price_var    = tk.StringVar()
-    quantity_var = tk.StringVar()
+    name_var          = tk.StringVar()
+    units_var         = tk.StringVar(value="1")
+    cost_var          = tk.StringVar()
+    price_var         = tk.StringVar()
+    quantity_var      = tk.StringVar()
     pack_price_var    = tk.StringVar()
     prod_currency_var = tk.StringVar(value=get_setting("base_currency", "USD"))
 
-    # ── Mode: single price vs multiple sizes ─────────────────────────────
-    mode_var = tk.StringVar(value="single")  # "single" or "variants"
-
-    mode_frame = tk.Frame(body, bg=CLR_CARD,
-                          highlightbackground=CLR_BORDER, highlightthickness=1,
-                          padx=12, pady=8)
-    mode_frame.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(8,10))
-    tk.Label(mode_frame, text="Pricing Type:", font=FONT_BOLD,
-             bg=CLR_CARD, fg=CLR_TEXT).pack(side="left", padx=(0,12))
-    ttk.Radiobutton(mode_frame, text="Single Price  (one selling price)",
-                    variable=mode_var, value="single",
-                    command=lambda: _toggle_mode()).pack(side="left", padx=(0,16))
-    ttk.Radiobutton(mode_frame,
-                    text="Multiple Sizes/Grades  (Small, Medium, Large…)",
-                    variable=mode_var, value="variants",
-                    command=lambda: _toggle_mode()).pack(side="left")
-
     entries = {}
 
-    def add_field(grid_row, label_text, variable, hint=None, optional=False):
-        lbl_txt = label_text if optional else label_text
-        ttk.Label(body, text=lbl_txt, font=FONT_BOLD).grid(
-            row=grid_row * 2, column=0, columnspan=2,
-            sticky="w", pady=(10, 0)
-        )
+    def add_field(row, label_text, variable, hint=None):
+        ttk.Label(body, text=label_text, font=FONT_BOLD).grid(
+            row=row * 2, column=0, columnspan=2, sticky="w", pady=(10, 0))
         entry = ttk.Entry(body, textvariable=variable, font=FONT_NORMAL, width=38)
-        entry.grid(row=grid_row * 2 + 1, column=0, columnspan=2,
-                   sticky="ew", pady=(2, 0))
+        entry.grid(row=row * 2 + 1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
         if hint:
             ttk.Label(body, text=hint, font=FONT_SMALL,
                       foreground=CLR_MUTED).grid(
-                row=grid_row * 2 + 2, column=0, columnspan=2, sticky="w")
-        entries[grid_row] = entry
+                row=row * 2 + 2, column=0, columnspan=2, sticky="w")
+        entries[row] = entry
         return entry
 
-    name_entry = add_field(1, "Product Name *", name_var)
-    add_field(2, "Units per Pack *", units_var,
+    name_entry = add_field(0, "Product Name *", name_var)
+    add_field(1, "Units per Pack *", units_var,
               "How many single items in one pack (1 = no packs)")
-    add_field(3, "Ordering Price per Pack *", cost_var,
+    add_field(2, "Ordering Price per Pack *", cost_var,
               "What you pay your supplier for one pack")
-
-    # Selling price — only required for single-price mode
-    price_lbl_widgets = []
-    price_entry = add_field(4, "Selling Price per Single Unit", price_var,
-                            "What the customer pays for one item (not needed if using sizes below)")
-    # Store the label widget so we can update it
-    for w in body.grid_slaves(row=8):   # row 4*2=8
-        price_lbl_widgets.append(w)
-
-    add_field(5, "Pack Selling Price (optional)", pack_price_var,
+    add_field(3, "Selling Price per Single Unit *", price_var,
+              "What the customer pays for one item")
+    add_field(4, "Pack Selling Price (optional)", pack_price_var,
               "Price when selling a whole pack — leave blank to skip")
 
     # Currency
-    cur_row = 12
     ttk.Label(body, text="Currency *", font=FONT_BOLD).grid(
-        row=cur_row, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        row=10, column=0, columnspan=2, sticky="w", pady=(10, 0))
     cur_combo = ttk.Combobox(body, textvariable=prod_currency_var,
                              values=CURRENCIES, state="readonly", width=10)
-    cur_combo.grid(row=cur_row+1, column=0, columnspan=2, sticky="w", pady=(2,0))
+    cur_combo.grid(row=11, column=0, columnspan=2, sticky="w", pady=(2, 0))
     ttk.Label(body, text="Currency that your prices are entered in",
               font=FONT_SMALL, foreground=CLR_MUTED).grid(
-        row=cur_row+2, column=0, columnspan=2, sticky="w")
+        row=12, column=0, columnspan=2, sticky="w")
 
     add_field(7, "Quantity in Stock *", quantity_var,
               "Total units currently on hand (can be decimal e.g. 10.5)")
@@ -2020,92 +1991,13 @@ def open_product_form(parent, product=None):
     preview_var = tk.StringVar(value="Fill in prices to see profit calculation.")
     preview_card = tk.Frame(body, bg=CLR_CARD, bd=1,
                             relief="solid", padx=12, pady=8)
-    preview_card.grid(row=16, column=0, columnspan=2, sticky="ew", pady=(10,4))
+    preview_card.grid(row=16, column=0, columnspan=2, sticky="ew", pady=(12, 4))
     preview_label = tk.Label(preview_card, textvariable=preview_var,
                              font=(FONT_FAMILY, 10), justify="left",
                              bg=CLR_CARD, fg=CLR_MUTED)
     preview_label.pack(anchor="w")
 
-    ttk.Separator(body, orient="horizontal").grid(
-        row=17, column=0, columnspan=2, sticky="ew", pady=(8,2))
-
-    # ── Variants section ──────────────────────────────────────────────────
-    var_title = ttk.Label(body, text="📏 Sizes / Grades",
-                          font=FONT_BOLD)
-    var_title.grid(row=18, column=0, columnspan=2, sticky="w", pady=(8,2))
-    var_hint = ttk.Label(body,
-                         text="Enter each size, its selling price, and current stock.",
-                         font=FONT_SMALL, foreground=CLR_MUTED)
-    var_hint.grid(row=19, column=0, columnspan=2, sticky="w")
-
-    var_hdr = ttk.Frame(body)
-    var_hdr.grid(row=20, column=0, columnspan=2, sticky="ew", pady=(6,0))
-    for col_txt, col_w in [("Size / Grade", 16), ("Selling Price *", 14), ("Stock Qty", 10)]:
-        ttk.Label(var_hdr, text=col_txt, font=(FONT_FAMILY,9,"bold"),
-                  width=col_w).pack(side="left", padx=(0,4))
-
-    variant_entries = []
-    var_frame = ttk.Frame(body)
-    var_frame.grid(row=21, column=0, columnspan=2, sticky="ew")
-
-    def _add_variant_row(vname="", vprice="", vqty=""):
-        row_f = ttk.Frame(var_frame)
-        row_f.pack(fill="x", pady=2)
-        nv = tk.StringVar(value=vname)
-        pv = tk.StringVar(value=vprice)
-        qv = tk.StringVar(value=vqty)
-        ttk.Entry(row_f, textvariable=nv, width=16, font=FONT_NORMAL).pack(side="left", padx=(0,4))
-        ttk.Entry(row_f, textvariable=pv, width=12, font=FONT_NORMAL).pack(side="left", padx=4)
-        ttk.Entry(row_f, textvariable=qv, width=10, font=FONT_NORMAL).pack(side="left", padx=4)
-        def _remove():
-            variant_entries.remove(entry)
-            row_f.destroy()
-        tk.Button(row_f, text="✕", font=(FONT_FAMILY,9),
-                  bg=CLR_BG, fg=CLR_RED, relief="flat", cursor="hand2",
-                  command=_remove).pack(side="left", padx=2)
-        entry = {"name_var": nv, "price_var": pv, "qty_var": qv}
-        variant_entries.append(entry)
-
-    add_var_btn = tk.Button(body, text="➕ Add Size / Grade", font=FONT_SMALL,
-                            bg=CLR_BG, fg=CLR_BLUE, relief="flat", cursor="hand2",
-                            command=lambda: _add_variant_row())
-    add_var_btn.grid(row=22, column=0, sticky="w", pady=(4,8))
-
-    # Widgets that only show in variant mode / single mode
-    _variant_widgets = [var_title, var_hint, var_hdr, var_frame, add_var_btn]
-
-    def _toggle_mode():
-        """Show/hide fields based on pricing mode."""
-        is_variants = mode_var.get() == "variants"
-        # In variant mode: selling price per unit is optional
-        for w in price_lbl_widgets:
-            if hasattr(w, 'config'):
-                try:
-                    w.config(text="Selling Price per Single Unit (optional)" if is_variants
-                             else "Selling Price per Single Unit *")
-                except Exception:
-                    pass
-        # Show/hide variant widgets
-        for w in _variant_widgets:
-            if is_variants:
-                try: w.grid()
-                except Exception: pass
-            else:
-                try: w.grid_remove()
-                except Exception: pass
-        # Show preview only in single mode
-        if is_variants:
-            preview_card.grid_remove()
-        else:
-            preview_card.grid()
-
-    # Initialise display (editing state set below)
-    _toggle_mode()
-
-    tk.Button(body, text="➕ Add Size/Grade", font=FONT_SMALL,
-              bg=CLR_BG, fg=CLR_BLUE, relief="flat", cursor="hand2",
-              command=lambda: _add_variant_row()).grid(
-        row=var_row+4, column=0, sticky="w", pady=(4,0))
+    variant_entries = []  # kept for save logic compatibility
 
     def read_pricing():
         units = parse_number(units_var.get().strip(), whole=True)
@@ -2164,88 +2056,40 @@ def open_product_form(parent, product=None):
         old_currency   = product[7] if len(product) > 7 else get_setting("base_currency","USD")
         name_var.set(old_name)
         quantity_var.set(str(old_quantity))
-        price_var.set(f"{old_price:.2f}" if old_price else "")
+        price_var.set(f"{old_price:.2f}")
         units_var.set(str(old_units or 1))
         cost_var.set("" if old_cost is None else f"{old_cost:.2f}")
         if old_pack_price is not None:
             pack_price_var.set(f"{old_pack_price:.2f}")
         prod_currency_var.set(old_currency or get_setting("base_currency","USD"))
 
-        # Check if this product has variants — if so, switch to variants mode
-        pid_edit = product[0]
-        cursor.execute("""
-            SELECT variant_name, selling_price, quantity
-            FROM product_variants WHERE product_id=?
-            ORDER BY variant_id
-        """, (pid_edit,))
-        existing_variants = cursor.fetchall()
-        if existing_variants:
-            mode_var.set("variants")
-            for vn, vp, vq in existing_variants:
-                _add_variant_row(vn, f"{vp:.2f}", f"{vq:g}")
-            _toggle_mode()
-        else:
-            mode_var.set("single")
-            _toggle_mode()
+    update_preview()
+    name_entry.focus_set()
 
     update_preview()
     name_entry.focus_set()
 
     def save_product():
         name = name_var.get().strip()
-        is_variants_mode = mode_var.get() == "variants"
 
-        # Validate required fields
-        required_missing = not name or not units_var.get().strip() or \
-                           not cost_var.get().strip() or not quantity_var.get().strip()
-        # In single-price mode, selling price is also required
-        if not is_variants_mode:
-            required_missing = required_missing or not price_var.get().strip()
-
-        if required_missing:
-            msg = "Please fill in all required fields:\n• Product Name\n• Units per Pack\n• Ordering Price"
-            if not is_variants_mode:
-                msg += "\n• Selling Price per Unit"
-            msg += "\n• Quantity in Stock"
-            messagebox.showerror("Missing Information", msg, parent=form)
+        if not (name and units_var.get().strip() and cost_var.get().strip()
+                and price_var.get().strip() and quantity_var.get().strip()):
+            messagebox.showerror("Missing Information",
+                                 "Please fill in all fields marked with *.",
+                                 parent=form)
             return
-
-        # In variants mode, validate that at least one complete variant exists
-        if is_variants_mode:
-            valid_variants = [
-                v for v in variant_entries
-                if v["name_var"].get().strip() and v["price_var"].get().strip()
-            ]
-            if not valid_variants:
-                messagebox.showerror("No Variants",
-                    "You selected Multiple Sizes mode but haven't added any sizes.\n"
-                    "Add at least one size with a name and price, or switch to Single Price.",
-                    parent=form)
-                return
 
         try:
             units, cost, price = read_pricing()
             cost  = money(cost)
             price = money(price)
         except ValueError:
-            if is_variants_mode:
-                # In variants mode, unit price can be 0 (variants define the prices)
-                try:
-                    units = int(units_var.get().strip()) if units_var.get().strip() else 1
-                    cost  = money(float(cost_var.get().strip())) if cost_var.get().strip() else 0
-                    price = 0.0
-                except ValueError:
-                    messagebox.showerror("Invalid Input",
-                        "Units per pack must be a whole number ≥ 1 and "
-                        "ordering price must be a valid number.", parent=form)
-                    return
-            else:
-                messagebox.showerror(
-                    "Invalid Input",
-                    "Units per pack must be a whole number ≥ 1 "
-                    "and prices must be valid non-negative numbers.",
-                    parent=form)
-                return
+            messagebox.showerror(
+                "Invalid Input",
+                "Units per pack must be a whole number ≥ 1 "
+                "and prices must be valid non-negative numbers.",
+                parent=form)
+            return
 
         # Stock quantity — allow decimals for weight/partial units
         qty_raw = quantity_var.get().strip()
