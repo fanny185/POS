@@ -4758,8 +4758,8 @@ def build_reports(window):
         # ── Edit window ─────────────────────────────────────────────────
         ew = tk.Toplevel(window)
         ew.title(f"Edit Sale #{sale_id}")
-        ew.geometry("780x600")
-        ew.minsize(640, 480)
+        ew.geometry("920x620")
+        ew.minsize(720, 500)
         ew.resizable(True, True)
         ew.transient(window.winfo_toplevel())
         ew.grab_set()
@@ -4776,25 +4776,10 @@ def build_reports(window):
         btn_inner = tk.Frame(edit_footer, bg=CLR_BG)
         btn_inner.pack(pady=8)
 
-        # Row 2 of controls: selected-item actions (Change Qty / Remove)
+        # Selected-item action strip
         ctrl2 = tk.Frame(ew, bg=CLR_CARD,
                          highlightbackground=CLR_BORDER, highlightthickness=1)
         ctrl2.pack(fill="x", side="bottom")
-
-        # Row 1 of controls: add product
-        ctrl = tk.Frame(ew, bg=CLR_BG)
-        ctrl.pack(fill="x", side="bottom", padx=10, pady=(4, 0))
-
-        # Total + error labels (just above controls)
-        err_var = tk.StringVar()
-        tk.Label(ew, textvariable=err_var, font=FONT_SMALL,
-                 bg=CLR_BG, fg=CLR_RED, anchor="w").pack(
-            fill="x", side="bottom", padx=16)
-
-        total_var = tk.StringVar()
-        tk.Label(ew, textvariable=total_var, font=FONT_BOLD,
-                 bg=CLR_BG, fg=CLR_DARK, anchor="e").pack(
-            fill="x", side="bottom", padx=16, pady=(0, 2))
 
         # Header
         hdr = tk.Frame(ew, bg=CLR_DARK)
@@ -4806,15 +4791,274 @@ def build_reports(window):
                  font=FONT_SMALL, bg=CLR_DARK, fg="#9ca3af").pack(
             side="right", padx=12)
 
-        # Items table fills the remaining space
+        # ── Main area: items table (left) + add-product panel (right) ────
+        main_area = tk.Frame(ew, bg=CLR_BG)
+        main_area.pack(fill="both", expand=True, padx=8, pady=(4, 2))
+        main_area.columnconfigure(0, weight=3)   # table
+        main_area.columnconfigure(1, weight=0)   # add panel fixed
+        main_area.rowconfigure(0, weight=1)
+
+        # Items table (left)
         item_frame, item_table = make_table(
-            ew,
+            main_area,
             ("Product", "Qty", "Mode", "Unit Price", "Line Total"),
-            (240, 60, 60, 110, 110),
+            (220, 55, 55, 105, 105),
             numeric=("Qty", "Unit Price", "Line Total"),
             left=("Product",), stripe=True
         )
-        item_frame.pack(fill="both", expand=True, padx=10, pady=(6, 2))
+        item_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+
+        # Total label sits below the table
+        total_var = tk.StringVar()
+        tk.Label(main_area, textvariable=total_var, font=FONT_BOLD,
+                 bg=CLR_BG, fg=CLR_DARK, anchor="e").grid(
+            row=1, column=0, sticky="e", padx=8, pady=(0, 2))
+
+        # ── Add-product panel (right) ────────────────────────────────────
+        add_panel = tk.Frame(main_area, bg=CLR_CARD,
+                             highlightbackground=CLR_BORDER, highlightthickness=1)
+        add_panel.grid(row=0, column=1, rowspan=2, sticky="nsew")
+        add_panel.columnconfigure(0, weight=1)
+
+        tk.Label(add_panel, text="Add Product",
+                 font=(FONT_FAMILY, 10, "bold"),
+                 bg=CLR_CARD, fg=CLR_TEXT).pack(fill="x", padx=8, pady=(8, 4))
+
+        # Search entry
+        add_search_var = tk.StringVar()
+        search_frame = tk.Frame(add_panel, bg=CLR_CARD)
+        search_frame.pack(fill="x", padx=6, pady=(0, 4))
+        tk.Label(search_frame, text="🔍", font=FONT_NORMAL,
+                 bg=CLR_CARD, fg=CLR_MUTED).pack(side="left")
+        add_search_entry = ttk.Entry(search_frame, textvariable=add_search_var, width=18)
+        add_search_entry.pack(side="left", fill="x", expand=True, padx=(2, 0))
+
+        # Clear search button
+        tk.Button(search_frame, text="✕", font=(FONT_FAMILY, 8),
+                  bg=CLR_CARD, fg=CLR_MUTED, relief="flat", bd=0,
+                  cursor="hand2",
+                  command=lambda: add_search_var.set("")).pack(side="left", padx=2)
+
+        # Product list (Treeview)
+        prod_list_frame = tk.Frame(add_panel, bg=CLR_CARD)
+        prod_list_frame.pack(fill="both", expand=True, padx=6, pady=(0, 4))
+        prod_list_frame.rowconfigure(0, weight=1)
+        prod_list_frame.columnconfigure(0, weight=1)
+
+        prod_list = ttk.Treeview(
+            prod_list_frame,
+            columns=("pid", "name", "stock", "price", "pack_price", "upp"),
+            show="headings",
+            selectmode="browse",
+            height=8,
+        )
+        prod_list.heading("pid",        text="ID",    anchor="e")
+        prod_list.heading("name",       text="Product", anchor="w")
+        prod_list.heading("stock",      text="Stock", anchor="e")
+        prod_list.heading("price",      text="Unit £", anchor="e")
+        prod_list.heading("pack_price", text="Pack £", anchor="e")
+        prod_list.heading("upp",        text="UPP",   anchor="e")
+        prod_list.column("pid",        width=30,  stretch=False, anchor="e")
+        prod_list.column("name",       width=120, stretch=True,  anchor="w")
+        prod_list.column("stock",      width=42,  stretch=False, anchor="e")
+        prod_list.column("price",      width=58,  stretch=False, anchor="e")
+        prod_list.column("pack_price", width=58,  stretch=False, anchor="e")
+        prod_list.column("upp",        width=36,  stretch=False, anchor="e")
+        prod_list.tag_configure("low", foreground=CLR_AMBER)
+        prod_list.tag_configure("out", foreground=CLR_RED)
+
+        pl_vsb = ttk.Scrollbar(prod_list_frame, orient="vertical",
+                               command=prod_list.yview)
+        prod_list.configure(yscrollcommand=pl_vsb.set)
+        pl_vsb.grid(row=0, column=1, sticky="ns")
+        prod_list.grid(row=0, column=0, sticky="nsew")
+
+        # Load all products
+        cursor.execute("""
+            SELECT product_id, product_name, quantity, selling_price,
+                   ordering_price, units_per_pack, pack_selling_price, currency
+            FROM products ORDER BY product_name COLLATE NOCASE
+        """)
+        all_avail = cursor.fetchall()
+
+        def _populate_prod_list(*_):
+            prod_list.delete(*prod_list.get_children())
+            term = add_search_var.get().strip().lower()
+            for r in all_avail:
+                pid2, pname, stk, price2, op, upp2, psp, cur2 = r
+                if term and term not in pname.lower() and term != str(pid2):
+                    continue
+                sym = CURRENCY_SYMBOLS.get(cur2 or "USD", cur2 or "USD")
+                pack_lbl = f"{sym}{psp:.2f}" if psp and (upp2 or 1) > 1 else ""
+                tag = "out" if stk <= 0 else "low" if stk <= LOW_STOCK_LEVEL else ""
+                prod_list.insert("", "end",
+                    iid=str(pid2),
+                    values=(pid2, pname, f"{stk:g}",
+                            f"{sym}{price2:.2f}", pack_lbl, upp2 or 1),
+                    tags=(tag,) if tag else ())
+            kids = prod_list.get_children()
+            if kids:
+                prod_list.selection_set(kids[0])
+                prod_list.see(kids[0])
+
+        add_search_var.trace_add("write", _populate_prod_list)
+        _populate_prod_list()
+
+        # Separator
+        ttk.Separator(add_panel, orient="horizontal").pack(fill="x", padx=6, pady=2)
+
+        # Mode selector
+        mode_lbl_frame = tk.Frame(add_panel, bg=CLR_CARD)
+        mode_lbl_frame.pack(fill="x", padx=8, pady=(4, 2))
+        tk.Label(mode_lbl_frame, text="Mode:", font=FONT_SMALL,
+                 bg=CLR_CARD, fg=CLR_MUTED).pack(side="left")
+
+        add_mode_var = tk.StringVar(value="unit")
+        pack_info_var = tk.StringVar(value="")  # shows e.g. "1 pack = 30 units"
+
+        mode_row = tk.Frame(add_panel, bg=CLR_CARD)
+        mode_row.pack(fill="x", padx=8, pady=(0, 2))
+        ttk.Radiobutton(mode_row, text="Unit",
+                        variable=add_mode_var, value="unit",
+                        command=lambda: _on_mode_change()).pack(side="left", padx=(0, 8))
+        pack_rb = ttk.Radiobutton(mode_row, text="Pack",
+                        variable=add_mode_var, value="pack",
+                        command=lambda: _on_mode_change())
+        pack_rb.pack(side="left")
+
+        pack_info_lbl = tk.Label(add_panel, textvariable=pack_info_var,
+                                 font=(FONT_FAMILY, 8), bg=CLR_CARD, fg=CLR_MUTED,
+                                 anchor="w")
+        pack_info_lbl.pack(fill="x", padx=10, pady=(0, 2))
+
+        # Price preview label
+        price_preview_var = tk.StringVar(value="")
+        tk.Label(add_panel, textvariable=price_preview_var,
+                 font=(FONT_FAMILY, 9, "bold"), bg=CLR_CARD, fg=CLR_GREEN,
+                 anchor="w").pack(fill="x", padx=10, pady=(0, 4))
+
+        def _update_price_preview():
+            sel = prod_list.selection()
+            if not sel:
+                price_preview_var.set("")
+                pack_info_var.set("")
+                pack_rb.state(["disabled"])
+                return
+            pid2 = int(sel[0])
+            row  = next((r for r in all_avail if r[0] == pid2), None)
+            if row is None:
+                price_preview_var.set("")
+                return
+            _, pname, stk, price2, op, upp2, psp, cur2 = row
+            upp2 = upp2 or 1
+            sym  = CURRENCY_SYMBOLS.get(cur2 or "USD", cur2 or "USD")
+            if upp2 > 1:
+                pack_rb.state(["!disabled"])
+                pack_info_var.set(f"1 pack = {upp2} units")
+                if add_mode_var.get() == "pack":
+                    pack_p = psp if psp else money(price2 * upp2)
+                    price_preview_var.set(f"Pack price: {sym}{pack_p:.2f}")
+                else:
+                    price_preview_var.set(f"Unit price: {sym}{price2:.2f}")
+            else:
+                pack_rb.state(["disabled"])
+                add_mode_var.set("unit")
+                pack_info_var.set("No pack pricing for this product")
+                price_preview_var.set(f"Unit price: {sym}{price2:.2f}")
+
+        def _on_mode_change():
+            _update_price_preview()
+
+        prod_list.bind("<<TreeviewSelect>>",
+                       lambda e: _update_price_preview())
+        prod_list.bind("<Double-1>",
+                       lambda e: add_product_to_edit())
+
+        # Qty row
+        qty_row = tk.Frame(add_panel, bg=CLR_CARD)
+        qty_row.pack(fill="x", padx=8, pady=(2, 6))
+        tk.Label(qty_row, text="Qty:", font=FONT_SMALL,
+                 bg=CLR_CARD, fg=CLR_MUTED).pack(side="left")
+        add_qty_var = tk.StringVar(value="1")
+        add_qty_entry = ttk.Entry(qty_row, textvariable=add_qty_var, width=6)
+        add_qty_entry.pack(side="left", padx=4)
+
+        err_var = tk.StringVar()
+        tk.Label(add_panel, textvariable=err_var, font=FONT_SMALL,
+                 bg=CLR_CARD, fg=CLR_RED, wraplength=200, justify="left",
+                 anchor="w").pack(fill="x", padx=8, pady=(0, 2))
+
+        def add_product_to_edit(event=None):
+            sel = prod_list.selection()
+            if not sel:
+                err_var.set("Select a product first.")
+                return
+            pid2 = int(sel[0])
+            row  = next((r for r in all_avail if r[0] == pid2), None)
+            if row is None:
+                return
+            _, pname, stk, price2, op, upp2, psp, cur2 = row
+            upp2 = upp2 or 1
+            mode = add_mode_var.get()
+            try:
+                qty = float(add_qty_var.get().strip())
+                if qty <= 0:
+                    raise ValueError
+                qty = round(qty, 3)
+            except ValueError:
+                err_var.set("Qty must be a positive number.")
+                return
+
+            if mode == "pack" and upp2 > 1:
+                unit_price = psp if psp else money(price2 * upp2)
+                stock_qty  = round(qty * upp2, 3)
+            else:
+                unit_price = price2
+                stock_qty  = qty
+                mode       = "unit"
+
+            # Check if product already in list (same pid + same mode)
+            for it in edit_items:
+                if it["pid"] == pid2 and it.get("mode") == mode:
+                    it["qty"]       = round(it["qty"] + qty, 3)
+                    it["stock_qty"] = round(it["stock_qty"] + stock_qty, 3)
+                    err_var.set("")
+                    refresh_table()
+                    return
+
+            uc = unit_cost_of(op, upp2) if op is not None else None
+            edit_items.append({
+                "item_id":   None,
+                "pid":       pid2,
+                "name":      pname,
+                "qty":       qty,
+                "stock_qty": stock_qty,
+                "price":     unit_price,
+                "unit_cost": uc,
+                "mode":      mode,
+                "upp":       upp2,
+            })
+            err_var.set("")
+            refresh_table()
+            # Reset qty to 1 after adding
+            add_qty_var.set("1")
+            add_qty_entry.focus_set()
+            add_qty_entry.selection_range(0, "end")
+
+        tk.Button(add_panel,
+                  text="  ➕  Add to Sale  ",
+                  font=(FONT_FAMILY, 10, "bold"),
+                  bg=CLR_GREEN, fg="white",
+                  activebackground="#15803d", activeforeground="white",
+                  relief="flat", bd=0, cursor="hand2",
+                  command=add_product_to_edit).pack(
+            fill="x", padx=8, pady=(0, 8), ipady=4)
+
+        add_qty_entry.bind("<Return>", add_product_to_edit)
+        add_search_entry.bind("<Down>",
+            lambda e: (prod_list.focus_set(),
+                       prod_list.focus(prod_list.get_children()[0])
+                       if prod_list.get_children() else None))
 
         def refresh_table():
             clear_table(item_table)
@@ -4823,9 +5067,9 @@ def build_reports(window):
                 lt = money(it["qty"] * it["price"])
                 it["line_total"] = lt
                 t += lt
-                mode_lbl = "Pack" if it.get("mode") == "pack" else "Unit"
+                mode_disp = "Pack" if it.get("mode") == "pack" else "Unit"
                 item_table.insert("", "end", values=(
-                    it["name"], it["qty"], mode_lbl,
+                    it["name"], f"{it['qty']:g}", mode_disp,
                     fmt_money(it["price"]), fmt_money(lt)
                 ))
             item_table.refresh_view()
@@ -4833,76 +5077,8 @@ def build_reports(window):
 
         refresh_table()
 
-        # ── Row 1: Add product ────────────────────────────────────────────
-        tk.Label(ctrl, text="Add product:", font=FONT_SMALL,
-                 bg=CLR_BG, fg=CLR_MUTED).pack(side="left", padx=(0, 4))
-
-        add_search_var = tk.StringVar()
-        add_combo      = ttk.Combobox(ctrl, textvariable=add_search_var,
-                                      state="readonly", width=28)
-        add_combo.pack(side="left", padx=4)
-
-        add_qty_var = tk.StringVar(value="1")
-        ttk.Label(ctrl, text="Qty:").pack(side="left", padx=(4, 2))
-        ttk.Entry(ctrl, textvariable=add_qty_var, width=5).pack(
-            side="left", padx=(0, 4))
-
-        # Load available products
-        cursor.execute("""
-            SELECT product_id, product_name, quantity, selling_price,
-                   ordering_price, units_per_pack
-            FROM products ORDER BY product_name COLLATE NOCASE
-        """)
-        avail_products = {
-            f"{r[1]}  (stock: {r[2]})": r
-            for r in cursor.fetchall()
-        }
-        add_combo["values"] = list(avail_products.keys())
-
-        def add_product_to_edit():
-            key = add_search_var.get()
-            if not key:
-                err_var.set("Select a product first.")
-                return
-            row = avail_products.get(key)
-            if row is None:
-                return
-            pid, pname, stock, price, op, upp = row
-            upp = upp or 1
-            try:
-                qty = int(add_qty_var.get())
-                if qty < 1:
-                    raise ValueError
-            except ValueError:
-                err_var.set("Qty must be a whole number ≥ 1.")
-                return
-            for it in edit_items:
-                if it["pid"] == pid:
-                    it["qty"]       += qty
-                    it["stock_qty"] += qty   # added as units (mode=unit)
-                    err_var.set("")
-                    refresh_table()
-                    return
-            uc = unit_cost_of(op, upp) if op is not None else None
-            edit_items.append({
-                "item_id":   None,
-                "pid":       pid,
-                "name":      pname,
-                "qty":       qty,
-                "stock_qty": qty,       # adding as units; no pack mode in edit
-                "price":     price,
-                "unit_cost": uc,
-                "mode":      "unit",
-                "upp":       upp,
-            })
-            err_var.set("")
-            refresh_table()
-
-        ttk.Button(ctrl, text="➕ Add",
-                   command=add_product_to_edit).pack(side="left", padx=4)
-
-        # ── Row 2: selected-item actions ──────────────────────────────────
-        sel_lbl_var = tk.StringVar(value="← select a row to edit or remove it")
+        # ── Selection strip (ctrl2, already packed bottom) ───────────────
+        sel_lbl_var = tk.StringVar(value="← select a cart row to edit or remove it")
         tk.Label(ctrl2, textvariable=sel_lbl_var,
                  font=(FONT_FAMILY, 9), bg=CLR_CARD, fg=CLR_MUTED,
                  anchor="w").pack(side="left", padx=10, pady=6)
@@ -4912,19 +5088,20 @@ def build_reports(window):
             if not sel:
                 err_var.set("Select a row first.")
                 return
-            idx = item_table.index(sel[0])
-            it  = edit_items[idx]
-            upp  = it.get("upp", 1)
+            idx  = item_table.index(sel[0])
+            it   = edit_items[idx]
+            upp2 = it.get("upp", 1)
             mode = it.get("mode", "unit")
-            unit_lbl = "packs" if mode == "pack" and upp > 1 else "units"
-            new = simpledialog.askinteger(
+            unit_lbl = "packs" if mode == "pack" and upp2 > 1 else "units"
+            new = simpledialog.askfloat(
                 "Change Quantity",
                 f"New quantity for  {it['name']}  ({unit_lbl}):",
-                initialvalue=it["qty"], minvalue=1, parent=ew
+                initialvalue=it["qty"], minvalue=0.001, parent=ew
             )
             if new and new > 0:
+                new = round(new, 3)
                 it["qty"]       = new
-                it["stock_qty"] = new * upp if mode == "pack" else new
+                it["stock_qty"] = round(new * upp2, 3) if mode == "pack" else new
                 err_var.set("")
                 refresh_table()
 
@@ -4933,21 +5110,19 @@ def build_reports(window):
             if not sel:
                 err_var.set("Select a row to remove.")
                 return
-            idx = item_table.index(sel[0])
+            idx     = item_table.index(sel[0])
             removed = edit_items.pop(idx)
             err_var.set(f"Removed: {removed['name']}.")
-            sel_lbl_var.set("← select a row to edit or remove it")
+            sel_lbl_var.set("← select a cart row to edit or remove it")
             refresh_table()
 
         def _on_item_select(event=None):
             sel = item_table.selection()
             if sel:
                 vals = item_table.item(sel[0], "values")
-                # vals: (name, qty, mode, unit_price, line_total)
-                mode_lbl = f" ({vals[2]})" if vals[2] else ""
-                sel_lbl_var.set(f"Selected:  {vals[0]}  ×{vals[1]}{mode_lbl}")
+                sel_lbl_var.set(f"Selected:  {vals[0]}  ×{vals[1]}  ({vals[2]})")
             else:
-                sel_lbl_var.set("← select a row to edit or remove it")
+                sel_lbl_var.set("← select a cart row to edit or remove it")
 
         item_table.bind("<<TreeviewSelect>>", _on_item_select)
         item_table.bind("<Double-1>", lambda e: change_qty())
