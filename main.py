@@ -4699,7 +4699,8 @@ def build_reports(window):
         # ── Edit window ─────────────────────────────────────────────────
         ew = tk.Toplevel(window)
         ew.title(f"Edit Sale #{sale_id}")
-        ew.geometry("780x620")
+        ew.geometry("780x600")
+        ew.minsize(640, 480)
         ew.resizable(True, True)
         ew.transient(window.winfo_toplevel())
         ew.grab_set()
@@ -4707,9 +4708,38 @@ def build_reports(window):
         # Working copy of items (mutable)
         edit_items = [dict(i) for i in orig_items]
 
+        # ── Pack bottom areas FIRST so the table's expand=True doesn't hide them
+
+        # Save / Cancel footer
+        edit_footer = tk.Frame(ew, bg=CLR_BG,
+                               highlightbackground=CLR_BORDER, highlightthickness=1)
+        edit_footer.pack(fill="x", side="bottom")
+        btn_inner = tk.Frame(edit_footer, bg=CLR_BG)
+        btn_inner.pack(pady=8)
+
+        # Row 2 of controls: selected-item actions (Change Qty / Remove)
+        ctrl2 = tk.Frame(ew, bg=CLR_CARD,
+                         highlightbackground=CLR_BORDER, highlightthickness=1)
+        ctrl2.pack(fill="x", side="bottom")
+
+        # Row 1 of controls: add product
+        ctrl = tk.Frame(ew, bg=CLR_BG)
+        ctrl.pack(fill="x", side="bottom", padx=10, pady=(4, 0))
+
+        # Total + error labels (just above controls)
+        err_var = tk.StringVar()
+        tk.Label(ew, textvariable=err_var, font=FONT_SMALL,
+                 bg=CLR_BG, fg=CLR_RED, anchor="w").pack(
+            fill="x", side="bottom", padx=16)
+
+        total_var = tk.StringVar()
+        tk.Label(ew, textvariable=total_var, font=FONT_BOLD,
+                 bg=CLR_BG, fg=CLR_DARK, anchor="e").pack(
+            fill="x", side="bottom", padx=16, pady=(0, 2))
+
         # Header
         hdr = tk.Frame(ew, bg=CLR_DARK)
-        hdr.pack(fill="x")
+        hdr.pack(fill="x", side="top")
         tk.Label(hdr, text=f"  ✏  Edit Sale #{sale_id}  •  {s_date[:10]}",
                  font=FONT_BOLD, bg=CLR_DARK, fg="white").pack(
             side="left", pady=10, padx=8)
@@ -4717,7 +4747,7 @@ def build_reports(window):
                  font=FONT_SMALL, bg=CLR_DARK, fg="#9ca3af").pack(
             side="right", padx=12)
 
-        # Items table
+        # Items table fills the remaining space
         item_frame, item_table = make_table(
             ew,
             ("Product", "Qty", "Unit Price", "Line Total"),
@@ -4725,17 +4755,7 @@ def build_reports(window):
             numeric=("Qty", "Unit Price", "Line Total"),
             left=("Product",), stripe=True
         )
-        item_frame.pack(fill="both", expand=True, padx=10, pady=(8,2))
-
-        total_var = tk.StringVar()
-        tk.Label(ew, textvariable=total_var, font=FONT_BOLD,
-                 bg=CLR_BG, fg=CLR_DARK, anchor="e").pack(
-            fill="x", padx=16, pady=(0,4))
-
-        err_var = tk.StringVar()
-        tk.Label(ew, textvariable=err_var, font=FONT_SMALL,
-                 bg=CLR_BG, fg=CLR_RED, anchor="w").pack(
-            fill="x", padx=16)
+        item_frame.pack(fill="both", expand=True, padx=10, pady=(6, 2))
 
         def refresh_table():
             clear_table(item_table)
@@ -4753,22 +4773,19 @@ def build_reports(window):
 
         refresh_table()
 
-        # Controls: add product, change qty, remove
-        ctrl = tk.Frame(ew, bg=CLR_BG)
-        ctrl.pack(fill="x", padx=10, pady=4)
-
-        # Add product section
+        # ── Row 1: Add product ────────────────────────────────────────────
         tk.Label(ctrl, text="Add product:", font=FONT_SMALL,
-                 bg=CLR_BG, fg=CLR_MUTED).pack(side="left", padx=(0,4))
+                 bg=CLR_BG, fg=CLR_MUTED).pack(side="left", padx=(0, 4))
 
         add_search_var = tk.StringVar()
         add_combo      = ttk.Combobox(ctrl, textvariable=add_search_var,
-                                      state="readonly", width=30)
+                                      state="readonly", width=28)
         add_combo.pack(side="left", padx=4)
 
         add_qty_var = tk.StringVar(value="1")
-        ttk.Entry(ctrl, textvariable=add_qty_var, width=6).pack(
-            side="left", padx=4)
+        ttk.Label(ctrl, text="Qty:").pack(side="left", padx=(4, 2))
+        ttk.Entry(ctrl, textvariable=add_qty_var, width=5).pack(
+            side="left", padx=(0, 4))
 
         # Load available products
         cursor.execute("""
@@ -4798,18 +4815,15 @@ def build_reports(window):
             except ValueError:
                 err_var.set("Qty must be a whole number ≥ 1.")
                 return
-
-            # Already in list? Increase qty instead of duplicating
             for it in edit_items:
                 if it["pid"] == pid:
                     it["qty"] += qty
                     err_var.set("")
                     refresh_table()
                     return
-
             uc = unit_cost_of(op, upp) if op is not None else None
             edit_items.append({
-                "item_id": None,          # new row — no existing DB row
+                "item_id": None,
                 "pid":   pid, "name": pname,
                 "qty":   qty, "price": price,
                 "unit_cost": uc
@@ -4820,6 +4834,12 @@ def build_reports(window):
         ttk.Button(ctrl, text="➕ Add",
                    command=add_product_to_edit).pack(side="left", padx=4)
 
+        # ── Row 2: selected-item actions ──────────────────────────────────
+        sel_lbl_var = tk.StringVar(value="← select a row to edit or remove it")
+        tk.Label(ctrl2, textvariable=sel_lbl_var,
+                 font=(FONT_FAMILY, 9), bg=CLR_CARD, fg=CLR_MUTED,
+                 anchor="w").pack(side="left", padx=10, pady=6)
+
         def change_qty():
             sel = item_table.selection()
             if not sel:
@@ -4829,7 +4849,7 @@ def build_reports(window):
             it  = edit_items[idx]
             new = simpledialog.askinteger(
                 "Change Quantity",
-                f"New quantity for {it['name']}:",
+                f"New quantity for  {it['name']}:",
                 initialvalue=it["qty"], minvalue=1, parent=ew
             )
             if new and new > 0:
@@ -4844,15 +4864,25 @@ def build_reports(window):
                 return
             idx = item_table.index(sel[0])
             removed = edit_items.pop(idx)
-            err_var.set(f"Removed {removed['name']}.")
+            err_var.set(f"Removed: {removed['name']}.")
+            sel_lbl_var.set("← select a row to edit or remove it")
             refresh_table()
 
-        ctrl2 = tk.Frame(ew, bg=CLR_BG)
-        ctrl2.pack(fill="x", padx=10, pady=(0,6))
-        ttk.Button(ctrl2, text="✏ Change Qty",
-                   command=change_qty).pack(side="left", padx=4)
-        ttk.Button(ctrl2, text="🗑 Remove Item",
-                   command=remove_item).pack(side="left", padx=4)
+        def _on_item_select(event=None):
+            sel = item_table.selection()
+            if sel:
+                vals = item_table.item(sel[0], "values")
+                sel_lbl_var.set(f"Selected:  {vals[0]}  ×{vals[1]}")
+            else:
+                sel_lbl_var.set("← select a row to edit or remove it")
+
+        item_table.bind("<<TreeviewSelect>>", _on_item_select)
+        item_table.bind("<Double-1>", lambda e: change_qty())
+
+        ttk.Button(ctrl2, text="✏  Change Qty",
+                   command=change_qty).pack(side="right", padx=6, pady=6)
+        ttk.Button(ctrl2, text="🗑  Remove Item", style="Danger.TButton",
+                   command=remove_item).pack(side="right", padx=2, pady=6)
 
         # Save / Cancel
         def save_edits():
@@ -4949,12 +4979,7 @@ def build_reports(window):
                 f"Sale #{sale_id} updated. New total: {fmt_money(new_total)}",
                 parent=window)
 
-        # ── Fixed footer with Save / Cancel ──────────────────────────────
-        edit_footer = tk.Frame(ew, bg=CLR_BG,
-                               highlightbackground=CLR_BORDER, highlightthickness=1)
-        edit_footer.pack(fill="x", side="bottom", pady=0)
-        btn_inner = tk.Frame(edit_footer, bg=CLR_BG)
-        btn_inner.pack(pady=10)
+        # ── Save / Cancel (already packed as footer above) ───────────────
         tk.Button(btn_inner, text="  ✓  Save Changes  ",
                   font=(FONT_FAMILY,11,"bold"), bg=CLR_GREEN, fg="white",
                   activebackground="#15803d", relief="flat", bd=0,
