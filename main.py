@@ -4688,13 +4688,31 @@ def build_reports(window):
         # Load current items
         cursor.execute("""
             SELECT si.sale_item_id, si.product_id, si.product_name,
-                   si.quantity, si.unit_price, si.unit_cost
-            FROM sale_items si WHERE si.sale_id=?
+                   si.quantity, si.unit_price, si.unit_cost,
+                   COALESCE(si.sell_mode, 'unit'),
+                   COALESCE(p.units_per_pack, 1)
+            FROM sale_items si
+            LEFT JOIN products p ON p.product_id = si.product_id
+            WHERE si.sale_id=?
             ORDER BY si.sale_item_id
         """, (sale_id,))
-        orig_items = [dict(zip(
-            ["item_id","pid","name","qty","price","unit_cost"], r
-        )) for r in cursor.fetchall()]
+        orig_items = []
+        for r in cursor.fetchall():
+            item_id, pid, name, qty, price, uc, mode, upp = r
+            upp = upp or 1
+            # stock_qty = units actually deducted from stock at time of sale
+            stock_qty = qty * upp if mode == "pack" else qty
+            orig_items.append({
+                "item_id":   item_id,
+                "pid":       pid,
+                "name":      name,
+                "qty":       qty,        # display qty (what user sees)
+                "stock_qty": stock_qty,  # actual units deducted from stock
+                "price":     price,
+                "unit_cost": uc,
+                "mode":      mode,
+                "upp":       upp,
+            })
 
         # ── Edit window ─────────────────────────────────────────────────
         ew = tk.Toplevel(window)
@@ -4750,8 +4768,8 @@ def build_reports(window):
         # Items table fills the remaining space
         item_frame, item_table = make_table(
             ew,
-            ("Product", "Qty", "Unit Price", "Line Total"),
-            (300, 80, 120, 130),
+            ("Product", "Qty", "Mode", "Unit Price", "Line Total"),
+            (240, 60, 60, 110, 110),
             numeric=("Qty", "Unit Price", "Line Total"),
             left=("Product",), stripe=True
         )
@@ -4764,8 +4782,9 @@ def build_reports(window):
                 lt = money(it["qty"] * it["price"])
                 it["line_total"] = lt
                 t += lt
+                mode_lbl = "Pack" if it.get("mode") == "pack" else "Unit"
                 item_table.insert("", "end", values=(
-                    it["name"], it["qty"],
+                    it["name"], it["qty"], mode_lbl,
                     fmt_money(it["price"]), fmt_money(lt)
                 ))
             item_table.refresh_view()
@@ -4808,6 +4827,7 @@ def build_reports(window):
             if row is None:
                 return
             pid, pname, stock, price, op, upp = row
+            upp = upp or 1
             try:
                 qty = int(add_qty_var.get())
                 if qty < 1:
@@ -4817,16 +4837,22 @@ def build_reports(window):
                 return
             for it in edit_items:
                 if it["pid"] == pid:
-                    it["qty"] += qty
+                    it["qty"]       += qty
+                    it["stock_qty"] += qty   # added as units (mode=unit)
                     err_var.set("")
                     refresh_table()
                     return
             uc = unit_cost_of(op, upp) if op is not None else None
             edit_items.append({
-                "item_id": None,
-                "pid":   pid, "name": pname,
-                "qty":   qty, "price": price,
-                "unit_cost": uc
+                "item_id":   None,
+                "pid":       pid,
+                "name":      pname,
+                "qty":       qty,
+                "stock_qty": qty,       # adding as units; no pack mode in edit
+                "price":     price,
+                "unit_cost": uc,
+                "mode":      "unit",
+                "upp":       upp,
             })
             err_var.set("")
             refresh_table()
@@ -4847,13 +4873,17 @@ def build_reports(window):
                 return
             idx = item_table.index(sel[0])
             it  = edit_items[idx]
+            upp  = it.get("upp", 1)
+            mode = it.get("mode", "unit")
+            unit_lbl = "packs" if mode == "pack" and upp > 1 else "units"
             new = simpledialog.askinteger(
                 "Change Quantity",
-                f"New quantity for  {it['name']}:",
+                f"New quantity for  {it['name']}  ({unit_lbl}):",
                 initialvalue=it["qty"], minvalue=1, parent=ew
             )
             if new and new > 0:
-                it["qty"] = new
+                it["qty"]       = new
+                it["stock_qty"] = new * upp if mode == "pack" else new
                 err_var.set("")
                 refresh_table()
 
@@ -4872,7 +4902,9 @@ def build_reports(window):
             sel = item_table.selection()
             if sel:
                 vals = item_table.item(sel[0], "values")
-                sel_lbl_var.set(f"Selected:  {vals[0]}  ×{vals[1]}")
+                # vals: (name, qty, mode, unit_price, line_total)
+                mode_lbl = f" ({vals[2]})" if vals[2] else ""
+                sel_lbl_var.set(f"Selected:  {vals[0]}  ×{vals[1]}{mode_lbl}")
             else:
                 sel_lbl_var.set("← select a row to edit or remove it")
 
@@ -4896,19 +4928,19 @@ def build_reports(window):
             ))
 
             try:
-                # --- build maps of old vs new stock deltas ---
-                old_map = {}   # pid -> qty in original sale
+                # --- build maps using STOCK units (not display qty) ---
+                old_map = {}   # pid -> stock units in original sale
                 for it in orig_items:
-                    old_map[it["pid"]] = old_map.get(it["pid"], 0) + it["qty"]
+                    old_map[it["pid"]] = old_map.get(it["pid"], 0) + it["stock_qty"]
 
-                new_map = {}   # pid -> qty in edited sale
+                new_map = {}   # pid -> stock units in edited sale
                 for it in edit_items:
-                    new_map[it["pid"]] = new_map.get(it["pid"], 0) + it["qty"]
+                    new_map[it["pid"]] = new_map.get(it["pid"], 0) + it["stock_qty"]
 
-                # Validate stock for items whose qty is increasing
-                for pid, new_qty in new_map.items():
-                    old_qty = old_map.get(pid, 0)
-                    delta   = new_qty - old_qty    # positive = need more stock
+                # Validate stock for items whose stock units are increasing
+                for pid, new_sq in new_map.items():
+                    old_sq  = old_map.get(pid, 0)
+                    delta   = new_sq - old_sq    # positive = need more from stock
                     if delta > 0:
                         cursor.execute(
                             "SELECT quantity, product_name FROM products "
@@ -4923,11 +4955,11 @@ def build_reports(window):
                                 f"Not enough stock for {row[1]}. "
                                 f"Need {delta} more but only {row[0]} available.")
 
-                # Return old stock back to products
-                for pid, qty in old_map.items():
+                # Return old stock units back to products
+                for pid, sq in old_map.items():
                     cursor.execute(
                         "UPDATE products SET quantity=quantity+?, synced=0 "
-                        "WHERE product_id=?", (qty, pid)
+                        "WHERE product_id=?", (sq, pid)
                     )
 
                 # Delete old sale_items
@@ -4935,22 +4967,24 @@ def build_reports(window):
                     "DELETE FROM sale_items WHERE sale_id=?", (sale_id,)
                 )
 
-                # Insert new sale_items and deduct new stock
+                # Insert new sale_items and deduct new stock units
                 for it in edit_items:
                     lt = money(it["qty"] * it["price"])
                     cursor.execute(
                         "INSERT INTO sale_items "
                         "(sale_id, product_id, product_name, quantity, "
-                        "unit_price, line_total, unit_cost, synced) "
-                        "VALUES (?,?,?,?,?,?,?,0)",
+                        "unit_price, line_total, unit_cost, sell_mode, synced) "
+                        "VALUES (?,?,?,?,?,?,?,?,0)",
                         (sale_id, it["pid"], it["name"],
                          it["qty"], it["price"], lt,
-                         it.get("unit_cost"), )
+                         it.get("unit_cost"), it.get("mode", "unit"))
                     )
+                    # Deduct stock_qty (actual units) from inventory
+                    sq = it["stock_qty"]
                     cursor.execute(
                         "UPDATE products SET quantity=quantity-?, synced=0 "
                         "WHERE product_id=? AND quantity>=?",
-                        (it["qty"], it["pid"], it["qty"])
+                        (sq, it["pid"], sq)
                     )
                     if cursor.rowcount != 1:
                         raise ValueError(
