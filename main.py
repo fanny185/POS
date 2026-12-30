@@ -333,11 +333,11 @@ CURRENCIES = ["USD", "ZWG", "ZAR"]
 CURRENCY_SYMBOLS = {"USD": "USD", "ZWG": "ZWG", "ZAR": "R"}
 
 def get_exchange_rates():
-    """Return dict of currency → rate relative to USD base."""
+    """Return dict of currency → rate relative to USD base. Rates are always >= 0.0001."""
     return {
         "USD": 1.0,
-        "ZWG": float(get_setting("rate_ZWG", "36.0")),
-        "ZAR": float(get_setting("rate_ZAR", "18.0")),
+        "ZWG": max(float(get_setting("rate_ZWG", "36.0")), 0.0001),
+        "ZAR": max(float(get_setting("rate_ZAR", "18.0")), 0.0001),
     }
 
 def convert_to_usd(amount, currency):
@@ -1102,7 +1102,9 @@ def open_settings(parent=None):
     parent = parent or root
     win = tk.Toplevel(parent)
     win.title("Settings")
-    win.resizable(False, False)
+    win.geometry("520x640")
+    win.minsize(460, 540)
+    win.resizable(True, True)
     win.grab_set()
     win.configure(bg=CLR_BG)
     t = _THEMES[_current_theme["name"]]
@@ -1240,14 +1242,20 @@ def open_settings(parent=None):
         # Save currency settings
         save_setting("base_currency", base_cur_var.get())
         try:
-            save_setting("rate_ZWG", str(round(float(zwg_var.get()), 4)))
+            zwg_rate = round(float(zwg_var.get()), 4)
+            if zwg_rate <= 0:
+                raise ValueError
+            save_setting("rate_ZWG", str(zwg_rate))
         except ValueError:
-            err_var.set("ZWG rate must be a valid number.")
+            err_var.set("ZWG rate must be a positive number greater than 0.")
             return
         try:
-            save_setting("rate_ZAR", str(round(float(zar_var.get()), 4)))
+            zar_rate = round(float(zar_var.get()), 4)
+            if zar_rate <= 0:
+                raise ValueError
+            save_setting("rate_ZAR", str(zar_rate))
         except ValueError:
-            err_var.set("ZAR rate must be a valid number.")
+            err_var.set("ZAR rate must be a positive number greater than 0.")
             return
 
         # Save credentials
@@ -1752,6 +1760,8 @@ def open_sales_history(parent):
     window = tk.Toplevel(parent)
     window.title("Cancel / Reverse a Sale")
     window.geometry("900x580")
+    window.minsize(640, 460)
+    window.resizable(True, True)
     window.transient(parent.winfo_toplevel())
 
     # Header
@@ -1861,9 +1871,7 @@ def open_sales_history(parent):
     ttk.Button(lookup_frame, text="Show Recent",
                command=show_recent).pack(side="left", padx=4)
 
-    sep = ttk.Separator(window, orient="horizontal")
-    sep.pack(fill="x", padx=20, pady=4)
-
+    # Footer — packed BEFORE the table so it's always visible
     hist_footer = tk.Frame(window, bg=CLR_BG,
                              highlightbackground=CLR_BORDER, highlightthickness=1)
     hist_footer.pack(fill="x", side="bottom")
@@ -1879,6 +1887,20 @@ def open_sales_history(parent):
               activebackground="#b91c1c", relief="flat", bd=0,
               padx=10, pady=8, cursor="hand2",
               command=reverse_selected).pack(side="left", padx=8)
+
+    sep = ttk.Separator(window, orient="horizontal")
+    sep.pack(fill="x", padx=20, pady=(4, 0), side="bottom")
+
+    table_frame, table = make_table(
+        window,
+        ("Receipt #", "Date", "Products Sold", "Items", "Total", "Status"),
+        (80, 150, 300, 60, 100, 100),
+        numeric=("Receipt #", "Items", "Total"),
+        left=("Products Sold",),
+        stripe=True, sortable=True
+    )
+    table_frame.pack(fill="both", expand=True, padx=20, pady=5)
+    table.tag_configure("voided", foreground="#9ca3af")
 
     receipt_entry.bind("<Return>", lambda event: find())
     table.bind("<Double-1>", view_receipt)
@@ -1939,6 +1961,8 @@ def open_product_form(parent, product=None):
     def _on_mousewheel(event):
         canvas.yview_scroll(int(-1*(event.delta/120)), "units")
     canvas.bind_all("<MouseWheel>", _on_mousewheel)
+    # Unbind when form closes so other widgets aren't affected
+    form.bind("<Destroy>", lambda e: canvas.unbind_all("<MouseWheel>") if e.widget is form else None)
 
     body.columnconfigure(1, weight=1)
 
@@ -2786,9 +2810,14 @@ def build_inventory(window):
                 VALUES (?, ?, ?, ?, ?, 0)
             """, (pid, name, broken, reason, broken_at))
             cursor.execute(
-                "UPDATE products SET quantity=quantity-?, synced=0 WHERE product_id=?",
-                (broken, pid)
+                "UPDATE products SET quantity=ROUND(quantity-?,6), synced=0 "
+                "WHERE product_id=? AND quantity >= ?",
+                (broken, pid, broken)
             )
+            if cursor.rowcount != 1:
+                connection.rollback()
+                err_var.set(f"Stock changed — only {qty} units available. Refresh and try again.")
+                return
             connection.commit()
             bw.destroy()
             notify_products_changed()
@@ -3327,8 +3356,17 @@ def build_point_of_sale(pos_window):
         cursor.execute("""
             UPDATE product_variants
             SET quantity = ROUND(quantity - ?, 6), synced = 0
-            WHERE product_id = ? AND variant_name = ?
-        """, (qty, pid, variant_name))
+            WHERE product_id = ? AND variant_name = ? AND quantity >= ?
+        """, (qty, pid, variant_name, qty - 0.001))
+        if cursor.rowcount != 1:
+            flash_var.set(f"⚠  Insufficient stock for '{variant_name}' — sale not added.")
+            # Roll back the cart entry
+            if cart_key in cart:
+                cart[cart_key]["display_qty"] -= qty
+                cart[cart_key]["qty"]         -= qty
+                if cart[cart_key]["display_qty"] <= 0:
+                    del cart[cart_key]
+            return
         connection.commit()
         if _SYNC_AVAILABLE:
             _sync.push_now()
@@ -3531,7 +3569,8 @@ def build_point_of_sale(pos_window):
         pw = tk.Toplevel(pos_window)
         pw.title("Customer Payment")
         pw.geometry("480x580")
-        pw.resizable(False, False)
+        pw.minsize(440, 500)
+        pw.resizable(True, True)
         pw.transient(pos_window.winfo_toplevel())
         pw.grab_set()
 
@@ -4642,23 +4681,25 @@ def build_reports(window):
         hdr2.pack(fill="x")
         tk.Label(hdr2, text=f"Products sold  —  {period}",
                  font=FONT_BOLD, bg=CLR_DARK, fg="white").pack(padx=12)
-        txt = tk.Text(win, font=FONT_NORMAL, relief="flat",
-                      bg=CLR_CARD, padx=12, pady=8, wrap="word")
-        txt.pack(fill="both", expand=True, padx=8, pady=8)
-        sb2 = ttk.Scrollbar(win, command=txt.yview)
-        txt.configure(yscrollcommand=sb2.set)
+        tk.Button(win, text="  ✕  Close  ",
+                  font=(FONT_FAMILY,11), bg=CLR_BG, fg=CLR_MUTED,
+                  activebackground=CLR_BORDER, relief="flat", bd=1,
+                  padx=10, pady=8, cursor="hand2",
+                  command=win.destroy).pack(side="bottom", pady=8)
+        # Scrollbar packed before Text so both are visible
+        sb2 = ttk.Scrollbar(win, orient="vertical")
         sb2.pack(side="right", fill="y")
+        txt = tk.Text(win, font=FONT_NORMAL, relief="flat",
+                      bg=CLR_CARD, padx=12, pady=8, wrap="word",
+                      yscrollcommand=sb2.set)
+        sb2.config(command=txt.yview)
+        txt.pack(fill="both", expand=True, padx=8, pady=8)
         if lines:
             for i, line in enumerate(lines, 1):
                 txt.insert("end", f"{i:>3}.  {line}\n")
         else:
             txt.insert("end", "No products recorded for this period.")
         txt.config(state="disabled")
-        tk.Button(win, text="  ✕  Close  ",
-                  font=(FONT_FAMILY,11), bg=CLR_BG, fg=CLR_MUTED,
-                  activebackground=CLR_BORDER, relief="flat", bd=1,
-                  padx=10, pady=8, cursor="hand2",
-                  command=win.destroy).pack(pady=8)
 
     profit_table.bind("<Double-1>", show_period_products)
 
