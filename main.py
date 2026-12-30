@@ -2945,21 +2945,23 @@ def build_point_of_sale(pos_window):
 
     # ── Main area: product browser (left) + cart (right) ──────────────────
     main_pane = tk.Frame(pos_window, bg=CLR_BG)
-    # ── Main area: stacked layout ─────────────────────────────────────────
-    # Row 0 = product browser (top, ~55%)
-    # Row 1 = cart + selection panel (bottom, ~45%)
+    # ── Main area: product browser (left) + cart (right) ─────────────────
+    main_pane = tk.Frame(pos_window, bg=CLR_BG)
     main_pane.pack(fill="both", expand=True, side="top", padx=14, pady=(0,2))
-    main_pane.columnconfigure(0, weight=1)
-    main_pane.rowconfigure(0, weight=3)   # products get more room
-    main_pane.rowconfigure(1, weight=2)   # cart area
+    main_pane.columnconfigure(0, weight=2)   # product browser
+    main_pane.columnconfigure(1, weight=3)   # cart
+    main_pane.rowconfigure(0, weight=1)
 
-    # ── TOP: Product browser (full width) ────────────────────────────────
+    # ── LEFT: Product browser ─────────────────────────────────────────────
     browser_outer = tk.Frame(main_pane, bg=CLR_BG,
                              highlightbackground=CLR_BORDER, highlightthickness=1)
-    browser_outer.grid(row=0, column=0, sticky="nsew", pady=(0, 4))
+    browser_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+    browser_outer.rowconfigure(1, weight=1)
+    browser_outer.columnconfigure(0, weight=1)
 
+    # Header row: label + count
     browser_hdr = tk.Frame(browser_outer, bg=CLR_CARD)
-    browser_hdr.pack(fill="x")
+    browser_hdr.grid(row=0, column=0, sticky="ew")
     tk.Label(browser_hdr, text="📦 Products",
              font=FONT_BOLD, bg=CLR_CARD, fg=CLR_TEXT).pack(
         side="left", padx=8, pady=4)
@@ -2968,107 +2970,112 @@ def build_point_of_sale(pos_window):
              font=FONT_SMALL, bg=CLR_CARD, fg=CLR_MUTED).pack(
         side="right", padx=8)
 
-    # Scrollable canvas for product tiles
-    tile_canvas   = tk.Canvas(browser_outer, bg=CLR_BG, highlightthickness=0)
-    tile_vsb      = ttk.Scrollbar(browser_outer, orient="vertical",
-                                  command=tile_canvas.yview)
-    tile_canvas.configure(yscrollcommand=tile_vsb.set)
-    tile_vsb.pack(side="right", fill="y")
-    tile_canvas.pack(side="left", fill="both", expand=True)
+    # Product list — Treeview with Name | Stock | Unit Price
+    prod_cols = ("pid", "name", "stock", "price", "pack")
+    prod_table = ttk.Treeview(
+        browser_outer,
+        columns=prod_cols,
+        show="headings",
+        selectmode="browse",
+    )
+    prod_table.heading("pid",   text="ID",    anchor="e")
+    prod_table.heading("name",  text="Product", anchor="w")
+    prod_table.heading("stock", text="Stock",  anchor="e")
+    prod_table.heading("price", text="Price",  anchor="e")
+    prod_table.heading("pack",  text="Pack",   anchor="e")
+    prod_table.column("pid",   width=36,  stretch=False, anchor="e")
+    prod_table.column("name",  width=140, stretch=True,  anchor="w")
+    prod_table.column("stock", width=48,  stretch=False, anchor="e")
+    prod_table.column("price", width=70,  stretch=False, anchor="e")
+    prod_table.column("pack",  width=70,  stretch=False, anchor="e")
+    # Row tags for stock colouring — colours applied after theme resolves
+    prod_table.tag_configure("low",  foreground=CLR_AMBER)
+    prod_table.tag_configure("out",  foreground=CLR_RED)
+    prod_table.tag_configure("ok",   foreground=CLR_TEXT)
 
-    tile_inner = tk.Frame(tile_canvas, bg=CLR_BG)
-    tile_win   = tile_canvas.create_window((0,0), window=tile_inner, anchor="nw")
+    prod_vsb = ttk.Scrollbar(browser_outer, orient="vertical",
+                             command=prod_table.yview)
+    prod_table.configure(yscrollcommand=prod_vsb.set)
+    prod_vsb.grid(row=1, column=1, sticky="ns")
+    prod_table.grid(row=1, column=0, sticky="nsew")
 
-    def _tile_configure(e):
-        tile_canvas.configure(scrollregion=tile_canvas.bbox("all"))
-        tile_canvas.itemconfig(tile_win, width=tile_canvas.winfo_width())
-    tile_inner.bind("<Configure>", _tile_configure)
-    tile_canvas.bind("<Configure>",
-                     lambda e: tile_canvas.itemconfig(tile_win, width=e.width))
-    tile_canvas.bind_all("<MouseWheel>",
-                         lambda e: tile_canvas.yview_scroll(
-                             int(-1*(e.delta/120)), "units"))
+    # "Add to Cart" button lives just below the product list
+    add_btn_frame = tk.Frame(browser_outer, bg=CLR_BG)
+    add_btn_frame.grid(row=2, column=0, columnspan=2, sticky="ew", padx=6, pady=4)
 
-    # ── BOTTOM: Cart row (cart table left + selection panel right) ────────
-    bottom_pane = tk.Frame(main_pane, bg=CLR_BG)
-    bottom_pane.grid(row=1, column=0, sticky="nsew")
-    bottom_pane.columnconfigure(0, weight=1)   # cart table stretches
-    bottom_pane.columnconfigure(1, minsize=230, weight=0)  # selection panel fixed
-    bottom_pane.rowconfigure(0, weight=1)
+    add_btn = tk.Button(
+        add_btn_frame,
+        text="  ➕  Add to Cart  (Enter)  ",
+        font=(FONT_FAMILY, 10, "bold"),
+        bg=CLR_GREEN, fg="white",
+        activebackground="#15803d", activeforeground="white",
+        relief="flat", bd=0, cursor="hand2",
+        command=lambda: add_selected_to_cart()
+    )
+    add_btn.pack(fill="x", ipady=5)
 
-    # Cart table
-    cart_outer = tk.Frame(bottom_pane, bg=CLR_BG)
-    cart_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+    # ── RIGHT: Cart ────────────────────────────────────────────────────────
+    cart_right = tk.Frame(main_pane, bg=CLR_BG)
+    cart_right.grid(row=0, column=1, sticky="nsew")
+    cart_right.rowconfigure(0, weight=1)
+    cart_right.columnconfigure(0, weight=1)
 
     cart_columns = ("Product ID", "Product", "Mode", "Qty", "Unit Price", "Line Total")
     cart_frame, cart_table = make_table(
-        cart_outer, cart_columns,
+        cart_right, cart_columns,
         (55, 180, 50, 55, 95, 105),
         numeric=("Product ID", "Qty", "Unit Price", "Line Total")
     )
-    cart_frame.pack(fill="both", expand=True)
+    cart_frame.grid(row=0, column=0, sticky="nsew")
 
-    # ── Selection panel (right of cart) ──────────────────────────────────
-    sel_panel = tk.Frame(bottom_pane, bg=CLR_CARD,
+    # ── Inline selection strip (below cart) ───────────────────────────────
+    sel_strip = tk.Frame(cart_right, bg=CLR_CARD,
                          highlightbackground=CLR_BORDER, highlightthickness=1)
-    sel_panel.grid(row=0, column=1, sticky="nsew")
+    sel_strip.grid(row=1, column=0, sticky="ew", pady=(3, 0))
 
-    tk.Label(sel_panel, text="Selected Item",
-             font=(FONT_FAMILY, 9, "bold"),
-             bg=CLR_CARD, fg=CLR_MUTED).pack(pady=(8, 0))
-
-    sel_name_var = tk.StringVar(value="—")
-    sel_name_lbl = tk.Label(sel_panel, textvariable=sel_name_var,
-                            font=(FONT_FAMILY, 10, "bold"),
-                            bg=CLR_CARD, fg=CLR_TEXT,
-                            wraplength=200, justify="center")
-    sel_name_lbl.pack(padx=8, pady=(2, 4))
+    sel_name_var = tk.StringVar(value="Select a cart row to adjust quantity")
+    tk.Label(sel_strip, textvariable=sel_name_var,
+             font=(FONT_FAMILY, 9), bg=CLR_CARD, fg=CLR_MUTED,
+             anchor="w").pack(side="left", padx=10, pady=5)
 
     sel_qty_var = tk.StringVar(value="")
-    sel_qty_lbl = tk.Label(sel_panel, textvariable=sel_qty_var,
-                           font=(FONT_FAMILY, 22, "bold"),
-                           bg=CLR_CARD, fg=CLR_GREEN)
-    sel_qty_lbl.pack()
+    tk.Label(sel_strip, textvariable=sel_qty_var,
+             font=(FONT_FAMILY, 10, "bold"),
+             bg=CLR_CARD, fg=CLR_GREEN).pack(side="left", padx=(0, 8))
 
-    # + / − buttons
-    nudge_row = tk.Frame(sel_panel, bg=CLR_CARD)
-    nudge_row.pack(pady=6)
-    tk.Button(nudge_row, text=" − ",
-              font=(FONT_FAMILY, 16, "bold"),
-              bg="#ef4444", fg="white",
-              activebackground="#b91c1c", activeforeground="white",
-              relief="flat", bd=0, cursor="hand2",
-              command=lambda: nudge(-1)).pack(side="left", padx=4, ipadx=6, ipady=4)
-    tk.Button(nudge_row, text=" ＋ ",
-              font=(FONT_FAMILY, 16, "bold"),
-              bg=CLR_GREEN, fg="white",
-              activebackground="#15803d", activeforeground="white",
-              relief="flat", bd=0, cursor="hand2",
-              command=lambda: nudge(1)).pack(side="left", padx=4, ipadx=6, ipady=4)
+    for btn_txt, btn_bg, btn_act, btn_cmd in [
+        (" − ", "#ef4444", "#b91c1c", lambda: nudge(-1)),
+        (" ＋ ", CLR_GREEN, "#15803d", lambda: nudge(1)),
+    ]:
+        tk.Button(sel_strip, text=btn_txt,
+                  font=(FONT_FAMILY, 11, "bold"),
+                  bg=btn_bg, fg="white",
+                  activebackground=btn_act, activeforeground="white",
+                  relief="flat", bd=0, cursor="hand2",
+                  command=btn_cmd).pack(side="right", padx=2, pady=4,
+                                        ipadx=6, ipady=2)
 
-    # Change qty / Remove buttons
-    ttk.Button(sel_panel, text="✏  Change Qty",
-               command=lambda: change_quantity()).pack(fill="x", padx=12, pady=(2,2))
-    ttk.Button(sel_panel, text="🗑  Remove Item", style="Danger.TButton",
-               command=lambda: remove_selected()).pack(fill="x", padx=12, pady=(0,8))
+    ttk.Button(sel_strip, text="✏ Qty",
+               command=lambda: change_quantity()).pack(side="right", padx=2, pady=4)
+    ttk.Button(sel_strip, text="🗑 Remove", style="Danger.TButton",
+               command=lambda: remove_selected()).pack(side="right", padx=2, pady=4)
 
     def _refresh_sel_panel():
-        """Update the selection panel to reflect the currently selected cart row."""
+        """Update the selection strip to reflect the currently highlighted cart row."""
         sel = cart_table.selection()
         if not sel:
-            sel_name_var.set("— tap a row in the cart —")
+            sel_name_var.set("Select a cart row to adjust quantity")
             sel_qty_var.set("")
             return
         vals = cart_table.item(sel[0], "values")
-        sel_name_var.set(vals[1])          # Product name
-        sel_qty_var.set(f"Qty: {vals[3]}") # Qty column
+        sel_name_var.set(vals[1])
+        sel_qty_var.set(f"× {vals[3]}")
 
-    # Keep panel live whenever the selection changes
     cart_table.bind("<<TreeviewSelect>>", lambda e: _refresh_sel_panel())
 
-    # ── kept for compatibility with existing helpers ───────────────────────
+    # ── kept for compatibility with existing helpers ────────────────────────
     product_var   = tk.StringVar()
-    product_combo = None   # not used in grid mode
+    product_combo = None   # not used in table mode
 
     # ── Total bar (packed bottom, already reserved) ───────────────────────
     total_var = tk.StringVar(value="Cart is empty")
@@ -3094,7 +3101,7 @@ def build_point_of_sale(pos_window):
     left_btns.pack(side="left", padx=4, pady=6)
 
     for text, style, cmd in [
-        ("Clear Cart",  "Danger.TButton", lambda: clear_cart()),
+        ("Clear Cart", "Danger.TButton", lambda: clear_cart()),
     ]:
         ttk.Button(left_btns, text=text, style=style,
                    command=cmd).pack(side="left", padx=3)
@@ -3103,8 +3110,8 @@ def build_point_of_sale(pos_window):
     right_btns.pack(side="right", padx=4, pady=6)
 
     for text, cmd in [
-        ("🔄 Refresh",          lambda: load_products()),
-        ("↩  Cancel a Sale",    lambda: open_sales_history(pos_window)),
+        ("🔄 Refresh",       lambda: load_products()),
+        ("↩  Cancel a Sale", lambda: open_sales_history(pos_window)),
     ]:
         ttk.Button(right_btns, text=text,
                    command=cmd).pack(side="left", padx=3)
@@ -3152,95 +3159,94 @@ def build_point_of_sale(pos_window):
         rebuild_tiles(matches)
 
     def rebuild_tiles(rows):
-        """Rebuild the product tile grid from a list of product rows."""
-        for w in tile_inner.winfo_children():
-            w.destroy()
-
-        t = _THEMES[_current_theme["name"]]
-        COLS = 4   # tiles per row (browser is now full-width)
+        """Populate the product search table."""
+        prod_table.delete(*prod_table.get_children())
         prod_count_var.set(f"{len(rows)} product{'s' if len(rows)!=1 else ''}")
 
-        for i, row in enumerate(rows):
+        for row in rows:
             pid   = row[0]; name = row[1]; stock = row[2]
             price = row[3]; upp  = row[4] or 1
             psp   = row[5]; cur  = row[6] if len(row) > 6 else "USD"
             sym   = CURRENCY_SYMBOLS.get(cur or "USD", cur or "USD")
 
-            # Fetch variants for this product
+            price_str = f"{sym}{price:.2f}"
+            pack_str  = f"{sym}{psp:.2f}" if psp and upp > 1 else ""
+
+            tag = "out" if stock <= 0 else \
+                  "low" if stock <= LOW_STOCK_LEVEL else "ok"
+
+            prod_table.insert("", "end", iid=str(pid),
+                              values=(pid, name, f"{stock:g}", price_str, pack_str),
+                              tags=(tag,))
+
+        # Re-select top row for fast keyboard operation
+        kids = prod_table.get_children()
+        if kids:
+            prod_table.selection_set(kids[0])
+            prod_table.see(kids[0])
+
+    def add_selected_to_cart(event=None):
+        """Add the highlighted product-list row to the cart."""
+        sel = prod_table.selection()
+        if not sel:
+            flash_var.set("⚠  Select a product first.")
+            return
+        pid = int(sel[0])
+        row = next((r for r in all_products if r[0] == pid), None)
+        if row is None:
+            return
+        pid2, name, stock, price, upp, psp, prod_cur = (
+            row[0], row[1], row[2], row[3],
+            row[4] or 1, row[5],
+            row[6] if len(row) > 6 else "USD"
+        )
+        # If the product has variants, add the first available one
+        cursor.execute("""
+            SELECT variant_id, variant_name, selling_price, quantity
+            FROM product_variants WHERE product_id=? AND quantity > 0
+            ORDER BY variant_id LIMIT 1
+        """, (pid2,))
+        v = cursor.fetchone()
+        if v:
+            # Has variants — if more than one, ask user to pick
             cursor.execute("""
                 SELECT variant_id, variant_name, selling_price, quantity
-                FROM product_variants WHERE product_id=?
-                ORDER BY variant_id
-            """, (pid,))
+                FROM product_variants WHERE product_id=? ORDER BY variant_id
+            """, (pid2,))
             variants = cursor.fetchall()
-
-            col = i % COLS
-            r   = i // COLS
-
-            tile = tk.Frame(tile_inner, bg=t["card"],
-                            highlightbackground=t["border"],
-                            highlightthickness=1)
-            tile.grid(row=r, column=col, sticky="nsew",
-                      padx=4, pady=4, ipady=2)
-            tile_inner.columnconfigure(col, weight=1, uniform="tc")
-
-            # Product name
-            tk.Label(tile, text=name,
-                     font=(FONT_FAMILY, 10, "bold"),
-                     bg=t["card"], fg=t["text"],
-                     wraplength=180, anchor="w").pack(
-                fill="x", padx=8, pady=(6,2))
-
-            # Stock
-            stock_col = t["red"] if stock == 0 else \
-                        t["amber"] if stock <= LOW_STOCK_LEVEL else t["muted"]
-            tk.Label(tile, text=f"Stock: {stock:g}",
-                     font=(FONT_FAMILY, 8),
-                     bg=t["card"], fg=stock_col).pack(
-                fill="x", padx=8)
-
-            if variants:
-                # Show a button per variant
-                for vid, vname, vprice, vqty in variants:
-                    vqty = vqty or 0
-                    vcol = t["red"] if vqty <= 0 else t["green"]
-                    btn_txt = f"{vname}  {sym}{vprice:.2f}"
-                    if vqty > 0:
-                        btn_txt += f"  ({vqty:g})"
-                    def _add_variant(p=pid, pname=name, vn=vname,
-                                     vp=vprice, vstk=vqty, pc=cur):
-                        _add_variant_to_cart(p, pname, vn, vp, vstk, pc)
-                    state = "normal" if vqty > 0 else "disabled"
-                    tk.Button(tile, text=btn_txt,
-                              font=(FONT_FAMILY, 9),
-                              bg=t["btn_bg"], fg=t["btn_fg"] if vqty > 0 else t["muted"],
-                              activebackground=t["blue"],
-                              activeforeground="white",
-                              relief="flat", bd=1,
-                              cursor="hand2" if vqty > 0 else "arrow",
-                              state=state,
-                              command=_add_variant).pack(
-                        fill="x", padx=6, pady=1)
+            if len(variants) == 1:
+                _add_variant_to_cart(pid2, name, variants[0][1],
+                                     variants[0][2], variants[0][3], prod_cur)
             else:
-                # No variants — single price button
-                btn_txt = f"{sym}{price:.2f}"
-                if psp and upp > 1:
-                    btn_txt += f"  |  Pack: {sym}{psp:.2f}"
-                def _add_simple(p=pid, pn=name, stk=stock, pr=price,
-                                u=upp, ps=psp, pc=cur):
-                    _add_simple_to_cart(p, pn, stk, pr, u, ps, pc)
-                state = "normal" if stock > 0 else "disabled"
-                tk.Button(tile, text=f"  ➕  {btn_txt}  ",
-                          font=(FONT_FAMILY, 10, "bold"),
-                          bg=t["blue"] if stock > 0 else t["border"],
-                          fg="white" if stock > 0 else t["muted"],
-                          activebackground=t["blue"],
-                          activeforeground="white",
-                          relief="flat", bd=0,
-                          cursor="hand2" if stock > 0 else "arrow",
-                          state=state,
-                          command=_add_simple).pack(
-                    fill="x", padx=6, pady=(4,6))
+                _pick_variant_dialog(pid2, name, variants, prod_cur)
+        else:
+            _add_simple_to_cart(pid2, name, stock, price, upp, psp, prod_cur)
+
+    def _pick_variant_dialog(pid, prod_name, variants, prod_cur):
+        """Popup to choose which variant to add when a product has multiple."""
+        dlg = tk.Toplevel(pos_window)
+        dlg.title(f"Choose variant — {prod_name}")
+        dlg.resizable(False, False)
+        dlg.transient(pos_window.winfo_toplevel())
+        dlg.grab_set()
+        tk.Label(dlg, text=f"Select a variant for  {prod_name}:",
+                 font=FONT_BOLD, padx=16, pady=10).pack(anchor="w")
+        sym = CURRENCY_SYMBOLS.get(prod_cur or "USD", prod_cur or "USD")
+        for vid, vname, vprice, vqty in variants:
+            vqty = vqty or 0
+            lbl = f"  {vname}   {sym}{vprice:.2f}   (stock: {vqty:g})"
+            state = "normal" if vqty > 0 else "disabled"
+            tk.Button(
+                dlg, text=lbl,
+                font=(FONT_FAMILY, 10), relief="flat", bd=1,
+                padx=12, pady=6,
+                state=state,
+                command=lambda vn=vname, vp=vprice, vq=vqty: (
+                    dlg.destroy(),
+                    _add_variant_to_cart(pid, prod_name, vn, vp, vq, prod_cur)
+                )
+            ).pack(fill="x", padx=16, pady=2)
+        ttk.Button(dlg, text="Cancel", command=dlg.destroy).pack(pady=10)
 
     def _get_qty():
         """Read qty from entry, default 1."""
@@ -3800,9 +3806,15 @@ def build_point_of_sale(pos_window):
                 "That product has no stock. Restock it in Inventory first.",
                 parent=pos_window)
             return
-        # Highlight the product by filtering to its name so the tile is visible
-        search_var.set(row[1])
+        # Clear search so the product is visible, then select its row
+        search_var.set("")
         apply_filter()
+        try:
+            prod_table.selection_set(str(pid))
+            prod_table.see(str(pid))
+            prod_table.focus_set()
+        except Exception:
+            pass
         quantity_entry.focus_set()
         quantity_entry.select_range(0, "end")
 
@@ -3817,14 +3829,22 @@ def build_point_of_sale(pos_window):
 
     # ── Key bindings ──────────────────────────────────────────────────────
     search_var.trace_add("write", apply_filter)
-    search_entry.bind("<Return>", add_to_cart)
-    quantity_entry.bind("<Return>", add_to_cart)
-    cart_table.bind("<Double-1>",   change_quantity)
-    cart_table.bind("<Delete>",     lambda e: remove_selected())
-    cart_table.bind("<plus>",       lambda e: nudge(1))
-    cart_table.bind("<minus>",      lambda e: nudge(-1))
-    search_entry.bind("<Escape>",
-                      lambda e: (search_var.set(""), product_combo.set("")))
+    # Typing in search moves focus to the product list; Enter adds top result
+    search_entry.bind("<Return>",    add_selected_to_cart)
+    search_entry.bind("<Down>",
+                      lambda e: (prod_table.focus_set(),
+                                 prod_table.focus(prod_table.get_children()[0])
+                                 if prod_table.get_children() else None))
+    quantity_entry.bind("<Return>",  add_selected_to_cart)
+    # Double-click or Enter on product list adds it to cart
+    prod_table.bind("<Double-1>",    add_selected_to_cart)
+    prod_table.bind("<Return>",      add_selected_to_cart)
+    # Cart row controls
+    cart_table.bind("<Double-1>",    change_quantity)
+    cart_table.bind("<Delete>",      lambda e: remove_selected())
+    cart_table.bind("<plus>",        lambda e: nudge(1))
+    cart_table.bind("<minus>",       lambda e: nudge(-1))
+    search_entry.bind("<Escape>",    lambda e: search_var.set(""))
     pos_window.winfo_toplevel().bind(
         "<F9>",
         lambda e: (checkout() if current_page["key"] == "pos" else None)
