@@ -21,6 +21,7 @@ except ImportError:
 
 # -------------------- UI CONSTANTS --------------------
 FONT_FAMILY = "Segoe UI"
+# Base sizes — may be overridden to larger values after IS_TABLET is known
 FONT_NORMAL  = (FONT_FAMILY, 11)
 FONT_BOLD    = (FONT_FAMILY, 11, "bold")
 FONT_SMALL   = (FONT_FAMILY, 10)
@@ -413,6 +414,45 @@ def sort_key(text):
     return (2, 0.0, cleaned.lower())
 
 
+def add_touch_scroll(widget):
+    """Make a Treeview or Canvas scrollable by finger drag on touchscreens.
+
+    On Windows, touch events arrive as synthesised mouse events, so a press +
+    drag on a touchscreen fires <ButtonPress-1> and <B1-Motion>.  We track the
+    start Y position and scroll the widget when the finger moves enough.
+    """
+    _state = {"y": None, "dragging": False}
+    THRESHOLD = 5   # px before we decide it's a scroll, not a tap
+
+    def _press(event):
+        _state["y"]        = event.y_root
+        _state["dragging"] = False
+
+    def _motion(event):
+        if _state["y"] is None:
+            return
+        dy = _state["y"] - event.y_root
+        if not _state["dragging"] and abs(dy) < THRESHOLD:
+            return
+        _state["dragging"] = True
+        _state["y"]        = event.y_root
+        units = int(dy / 4)
+        if units == 0:
+            return
+        widget.yview_scroll(units, "units")
+
+    def _release(event):
+        _state["y"]        = None
+        _state["dragging"] = False
+
+    widget.bind("<ButtonPress-1>",   _press,   add=True)
+    widget.bind("<B1-Motion>",       _motion,  add=True)
+    widget.bind("<ButtonRelease-1>", _release, add=True)
+    widget.bind("<MouseWheel>",
+                lambda e: widget.yview_scroll(int(-1*(e.delta/120)), "units"),
+                add=True)
+
+
 def make_table(parent, columns, widths=None, numeric=(), left=(),
                stripe=False, sortable=False):
     frame = ttk.Frame(parent)
@@ -483,6 +523,9 @@ def make_table(parent, columns, widths=None, numeric=(), left=(),
 
     table.pack(side="left", fill="both", expand=True)
     scrollbar.pack(side="right", fill="y")
+
+    # Touch scroll — always register; harmless on non-touch devices
+    add_touch_scroll(table)
 
     # Register for theme recolouring
     try:
@@ -616,7 +659,20 @@ if _ico_path:
 _sw = root.winfo_screenwidth()
 _sh = root.winfo_screenheight()
 # A tablet is typically 768-1366px wide; also covers smaller laptop screens.
-IS_TABLET = _sw <= 1366 or _sh <= 900
+# Pass --touch on the command line, or add TOUCH_MODE=1 to config.py,
+# to force touch-friendly sizing on any screen size.
+_force_touch = "--touch" in sys.argv
+try:
+    from config import TOUCH_MODE as _cfg_touch
+except Exception:
+    _cfg_touch = False
+IS_TABLET = _sw <= 1366 or _sh <= 900 or bool(_force_touch) or bool(_cfg_touch)
+
+# Bump font sizes now that IS_TABLET is known
+if IS_TABLET:
+    FONT_NORMAL  = (FONT_FAMILY, 12)
+    FONT_BOLD    = (FONT_FAMILY, 12, "bold")
+    FONT_SMALL   = (FONT_FAMILY, 11)
 
 try:
     root.state("zoomed")
@@ -633,11 +689,11 @@ def setup_styles():
     style.theme_use("clam")
 
     # On a tablet/small screen use larger tap targets
-    _btn_pad   = (14, 10) if IS_TABLET else (11, 7)
-    _btn_bold  = (14, 11) if IS_TABLET else (13, 9)
-    _row_h     = 38       if IS_TABLET else 32
-    _tab_pad   = (18, 10) if IS_TABLET else (15, 8)
-    _entry_pad = 8        if IS_TABLET else 6
+    _btn_pad   = (16, 12) if IS_TABLET else (11, 7)
+    _btn_bold  = (16, 13) if IS_TABLET else (13, 9)
+    _row_h     = 44       if IS_TABLET else 32
+    _tab_pad   = (20, 12) if IS_TABLET else (15, 8)
+    _entry_pad = 10       if IS_TABLET else 6
 
     style.configure("TFrame",       background=CLR_BG)
     style.configure("TLabel",       font=FONT_NORMAL, background=CLR_BG)
@@ -711,7 +767,7 @@ def setup_styles():
               foreground=[("selected", CLR_BLUE)])
 
     # Scrollbar — wider on tablet so it's easier to drag
-    _sb_w = 18 if IS_TABLET else 14
+    _sb_w = 24 if IS_TABLET else 14
     style.configure("TScrollbar", background="#e5e7eb", troughcolor=CLR_BG,
                     arrowsize=_sb_w, width=_sb_w)
     style.configure("TPanedwindow", background=CLR_BG)
@@ -730,9 +786,9 @@ def apply_theme():
     # ── ttk styles ────────────────────────────────────────────────────────
     style = ttk.Style()
 
-    _bp   = (14, 10) if IS_TABLET else (11, 7)
-    _bp2  = (14, 11) if IS_TABLET else (13, 9)
-    _rowh = 38       if IS_TABLET else 32
+    _bp   = (16, 12) if IS_TABLET else (11, 7)
+    _bp2  = (16, 13) if IS_TABLET else (13, 9)
+    _rowh = 44       if IS_TABLET else 32
 
     style.configure("TFrame",       background=t["bg"])
     style.configure("TLabel",       font=FONT_NORMAL, background=t["bg"],
@@ -2972,8 +3028,6 @@ def build_point_of_sale(pos_window):
              font=FONT_SMALL, fg=CLR_AMBER, bg=CLR_BG,
              anchor="w").pack(side="right", padx=12)
 
-    # ── Main area: product browser (left) + cart (right) ──────────────────
-    main_pane = tk.Frame(pos_window, bg=CLR_BG)
     # ── Main area: product browser (left) + cart (right) ─────────────────
     main_pane = tk.Frame(pos_window, bg=CLR_BG)
     main_pane.pack(fill="both", expand=True, side="top", padx=14, pady=(0,2))
@@ -3027,6 +3081,7 @@ def build_point_of_sale(pos_window):
     prod_table.configure(yscrollcommand=prod_vsb.set)
     prod_vsb.grid(row=1, column=1, sticky="ns")
     prod_table.grid(row=1, column=0, sticky="nsew")
+    add_touch_scroll(prod_table)   # finger-drag scroll on touchscreens
 
     # "Add to Cart" button lives just below the product list
     add_btn_frame = tk.Frame(browser_outer, bg=CLR_BG)
@@ -3035,13 +3090,13 @@ def build_point_of_sale(pos_window):
     add_btn = tk.Button(
         add_btn_frame,
         text="  ➕  Add to Cart  (Enter)  ",
-        font=(FONT_FAMILY, 10, "bold"),
+        font=(FONT_FAMILY, 11 if IS_TABLET else 10, "bold"),
         bg=CLR_GREEN, fg="white",
         activebackground="#15803d", activeforeground="white",
         relief="flat", bd=0, cursor="hand2",
         command=lambda: add_selected_to_cart()
     )
-    add_btn.pack(fill="x", ipady=5)
+    add_btn.pack(fill="x", ipady=8 if IS_TABLET else 5)
 
     # ── RIGHT: Cart ────────────────────────────────────────────────────────
     cart_right = tk.Frame(main_pane, bg=CLR_BG)
@@ -4872,6 +4927,7 @@ def build_reports(window):
         prod_list.configure(yscrollcommand=pl_vsb.set)
         pl_vsb.grid(row=0, column=1, sticky="ns")
         prod_list.grid(row=0, column=0, sticky="nsew")
+        add_touch_scroll(prod_list)
 
         # Load all products
         cursor.execute("""
